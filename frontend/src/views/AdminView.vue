@@ -3,7 +3,11 @@
     <header class="adm-head">
       <button type="button" class="adm-back glass" :aria-label="app.canGoBack ? 'Назад' : 'В приложение'" @click="leave"><svg class="ic-s" aria-hidden="true"><use href="#i-back" /></svg></button>
       <h2>Админка</h2>
-      <button v-if="webLogin" type="button" class="adm-btn soft sm" @click="logout">Выйти</button>
+      <select v-if="app.standalone" class="adm-scheme" aria-label="Тема админки" :value="adminScheme" @change="selectScheme($event.target.value)">
+        <option value="light">Светлая</option>
+        <option value="dark">Тёмная</option>
+      </select>
+      <button v-if="webLogin" type="button" class="adm-btn soft sm adm-logout" @click="logout">Выйти</button>
     </header>
     <div class="adm-sidebar">
       <AdminSearch :sections="sections" @select="choose" />
@@ -23,6 +27,7 @@ import { markRaw } from 'vue'
 import { useApp } from '../stores/app'
 import { webLogin } from '../services/api'
 import { tg } from '../services/telegram'
+import { saveAdminScheme, theme } from '../services/theme'
 import AdminSearch from '../admin/AdminSearch.vue'
 import { matchingLabel } from '../admin/searchText'
 import AdminDashboard from '../admin/AdminDashboard.vue'
@@ -47,6 +52,7 @@ export default {
       dashboard: AdminDashboard, content: AdminContent, models: AdminModels, tools: AdminTools, showcase: AdminShowcase,
       pricing: AdminPricing, settings: AdminSettings, theme: AdminTheme, users: AdminUsers, payments: AdminPayments, promos: AdminPromos, renewal: AdminRenewal, providerEvents: AdminProviderEvents,
     }),
+    adminScheme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
     current: 'dashboard', contentUser: '', destination: {}, destinationKey: 0,
     sections: [
       { id: 'dashboard', name: 'Обзор' }, { id: 'content', name: 'Работы и промпты' }, { id: 'models', name: 'Модели' }, { id: 'tools', name: 'Инструменты' },
@@ -85,6 +91,12 @@ export default {
     current() { this.$nextTick(this.revealActiveSection) },
   },
   methods: {
+    selectScheme(scheme) {
+      this.adminScheme = scheme
+      theme.schemeOverride = scheme
+      saveAdminScheme(scheme)
+      tg.applyTheme()
+    },
     revealActiveSection() {
       const nav = this.$refs.navigation
       const button = nav?.querySelector('[aria-pressed="true"]')

@@ -67,14 +67,14 @@ class Bot
         return $this->call('sendVideo', array_filter(['chat_id' => $chatId, 'caption' => $caption, 'supports_streaming' => 'true']), ['video' => [$filename, $contents]]);
     }
 
-    public function sendAudio(int $chatId, string $contents, string $filename, ?string $caption = null, ?string $title = null): ?array
+    public function sendAudio(int $chatId, string $contents, string $filename, ?string $caption = null, ?string $title = null, array $extra = []): ?array
     {
-        return $this->call('sendAudio', array_filter(['chat_id' => $chatId, 'caption' => $caption, 'title' => $title]), ['audio' => [$filename, $contents]]);
+        return $this->call('sendAudio', array_filter(['chat_id' => $chatId, 'caption' => $caption, 'title' => $title]) + $extra, ['audio' => [$filename, $contents]]);
     }
 
-    public function sendDocument(int $chatId, string $contents, string $filename, ?string $caption = null): ?array
+    public function sendDocument(int $chatId, string $contents, string $filename, ?string $caption = null, array $extra = []): ?array
     {
-        return $this->call('sendDocument', array_filter(['chat_id' => $chatId, 'caption' => $caption]), ['document' => [$filename, $contents]]);
+        return $this->call('sendDocument', array_filter(['chat_id' => $chatId, 'caption' => $caption]) + $extra, ['document' => [$filename, $contents]]);
     }
 
     public function openAppKeyboard(string $label = 'Открыть', ?string $screen = null): array

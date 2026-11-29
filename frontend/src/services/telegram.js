@@ -22,20 +22,21 @@ export const tg = {
 
   init() {
     this.applyTheme()
+    document.addEventListener('ng-theme', () => this.applyTheme())
     if (!WebApp) return
     WebApp.ready()
     WebApp.expand()
     try { WebApp.disableVerticalSwipes?.() } catch { /* older clients */ }
     this.guardScroll()
     WebApp.onEvent('themeChanged', () => this.applyTheme())
-    document.addEventListener('ng-theme', () => this.applyTheme())
   },
 
   applyTheme() {
     // Only light or dark is taken from Telegram. The palette stays ours: client themes (Telegram Desktop
     // on Windows above all) bring their own button and text colors, and those clash with the warm design.
     const root = document.documentElement
-    const scheme = WebApp?.colorScheme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+    const clientScheme = this.isTelegram || !root.classList.contains('adm-page') ? WebApp?.colorScheme : null
+    const scheme = theme.schemeOverride || clientScheme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
     root.dataset.theme = scheme
     if (!WebApp) return
     try {

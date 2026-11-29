@@ -27,6 +27,7 @@ export const useApp = defineStore('app', {
     photosets: [],
     news: [],
     packs: [],
+    topupSubscriptionDiscount: 20,
     linkedShopId: null,
     subscriptionOffers: [],
     tools: [],
@@ -110,15 +111,20 @@ export const useApp = defineStore('app', {
     method() { return this.payMethods.includes(this.payMethod) ? this.payMethod : this.payMethods[0] || null },
     /** Price of a pack or plan in the chosen payment method, ready to show. */
     priceLabel() { return (rub, stars) => (this.method === 'stars' ? `${Number(stars || 0).toLocaleString('ru-RU')} ⭐` : `${Number(rub || 0).toLocaleString('ru-RU')} ₽`) },
+    checkoutOffer() {
+      return (kind, offer) => kind === 'topup' && this.plan !== 'free'
+        ? { price: offer.subscriber_price ?? offer.price, stars: offer.subscriber_stars ?? offer.stars }
+        : offer
+    },
     appliedPromo() {
       return (kind, offer) => {
         const quote = this.promo[kind]
-        return quote && quote.offerId === offer?.id && quote.originalPrice === offer.price ? quote : null
+        return quote && quote.offerId === offer?.id && quote.originalPrice === this.checkoutOffer(kind, offer).price ? quote : null
       }
     },
     checkoutPrice() {
       return (kind, offer) => {
-        const price = this.appliedPromo(kind, offer) || offer
+        const price = this.appliedPromo(kind, offer) || this.checkoutOffer(kind, offer)
         return this.priceLabel(price.price, price.stars)
       }
     },
@@ -174,6 +180,7 @@ export const useApp = defineStore('app', {
       this.photosets = d.photosets
       this.news = d.news
       this.packs = d.packs
+      this.topupSubscriptionDiscount = d.topup_subscription_discount ?? 20
       this.subscriptionOffers = d.subscription_offers || []
       this.tools = d.tools || []
       this.styles = d.styles || []
@@ -458,6 +465,7 @@ export const useApp = defineStore('app', {
 
     handleActionError(e) {
       if (e instanceof ApiError) {
+        if (e.code === 'music_balance') return this.toast(e.message, 'cry')
         if (e.code === 'insufficient_balance') { tg.haptic('warning'); return this.openSheet('need', { lack: e.body.required - e.body.balance }) }
         if (e.code === 'model_locked') { this.push('plans'); return this.toast('Нужна подписка') }
         if (e.code === 'coming_soon') return this.toast('Песни скоро появятся', 'hourglass')
@@ -493,7 +501,9 @@ export const useApp = defineStore('app', {
       if (method === 'stars' && !tg.canInvoice) return this.toast('Оплата звёздами работает в Telegram')
       const offer = kind === 'topup' ? this.pack : this.subscriptionOffer
       const promo = usePromo && this.appliedPromo(kind, offer)
-      const extra = promo ? { promo: promo.code, expected_payable: method === 'stars' ? promo.stars : promo.price } : {}
+      const payable = promo || this.checkoutOffer(kind, offer)
+      const extra = { expected_payable: method === 'stars' ? payable.stars : payable.price }
+      if (promo) extra.promo = promo.code
       if (kind === 'plan') extra.auto_renew = method === 'card' && this.payments.auto_renewal && this.autoRenewOffer === offer.id
       this.busy = true
       try {
@@ -518,7 +528,12 @@ export const useApp = defineStore('app', {
           this.watchPayment()
         }
       } catch (e) {
-        this.handleActionError(e)
+        const changed = e.body?.errors?.expected_payable?.[0] || e.body?.errors?.promo?.[0]
+        if (changed) {
+          this.promo[kind] = null
+          await this.reloadCatalog()
+          this.toast(changed)
+        } else this.handleActionError(e)
       } finally {
         this.busy = false
       }

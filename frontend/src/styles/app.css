@@ -16,7 +16,7 @@ html, body { height: 100%; overscroll-behavior: none; }
 .row[disabled], .bigbtn[disabled] { opacity: .5; pointer-events: none; }
 
 
-:root {
+:root, .adm-preview {
   color-scheme: dark;
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
   --text-cap: 0.8125rem; --text-2: 0.9375rem; --text-body: 1.0625rem; --text-h: 1.25rem; --text-title-l: 1.625rem; --text-figure: 2.5rem;
@@ -70,7 +70,7 @@ html, body { height: 100%; overscroll-behavior: none; }
   --gold-ink: oklch(38% 0.09 60); --color-success: oklch(50% 0.13 150); --color-danger: oklch(55% 0.2 27); --color-scrim: oklch(20% 0.01 50 / 0.35);
   --color-skel: oklch(91% 0.008 70); --color-skel-hi: oklch(96% 0.006 70); --plasma-alpha: 0.55;
 } }
-:root[data-theme="light"] {
+:root[data-theme="light"], .adm-preview[data-theme="light"] {
   color-scheme: light;
   --color-page: oklch(92% 0.008 70); --color-paper: oklch(97.5% 0.006 70); --color-surface: oklch(99.4% 0.003 70); --color-surface-2: oklch(95% 0.008 70);
   --color-glass: oklch(99.5% 0.003 70 / 0.7); --color-glass-edge: oklch(20% 0.01 50 / 0.08); --color-glass-hi: oklch(100% 0 0 / 0.9);

@@ -5,6 +5,7 @@ namespace App\Services\Admin;
 use App\Exceptions\ContentFiltered;
 use App\Models\AiModel;
 use App\Models\Generation;
+use App\Services\Generation\MusicFailure;
 use Closure;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
@@ -50,7 +51,11 @@ class ProviderJournal
         }
 
         self::write($provider, $operation, 'error', $model, $generation, [
-            'reason' => $error instanceof ContentFiltered ? 'moderation' : self::reason(null, $error->getMessage()),
+            'reason' => match (true) {
+                $error instanceof MusicFailure => $error->reason,
+                $error instanceof ContentFiltered => 'moderation',
+                default => self::reason(null, $error->getMessage()),
+            },
         ]);
     }
 

@@ -11,7 +11,7 @@
       </div>
     </div>
     <div v-if="recordable || modelValue" class="audio-input-actions">
-      <button v-if="recordable" type="button" class="pill-btn" @click="recording ? stop() : start()">{{ recording ? 'Остановить запись' : 'Записать с микрофона' }}</button>
+      <button v-if="recordable" type="button" class="pill-btn" :disabled="requesting" @click="recording ? stop() : start()">{{ recording ? 'Остановить запись' : 'Записать с микрофона' }}</button>
       <button v-if="modelValue" type="button" class="pill-btn" @click="clear">Убрать запись</button>
     </div>
     <audio v-if="preview" :src="preview" controls preload="metadata" :aria-label="label" />
@@ -26,6 +26,7 @@ const props = defineProps({ modelValue: File, label: String, recordable: Boolean
 const emit = defineEmits(['update:modelValue'])
 const picker = ref(null)
 const recording = ref(false)
+const requesting = ref(false)
 const preview = ref('')
 const error = ref('')
 let recorder
@@ -60,27 +61,42 @@ function clear() {
 }
 
 async function start() {
-  if (stream || recording.value) return
+  if (stream || recording.value || requesting.value) return
+  requesting.value = true
   error.value = ''
   try {
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('Microphone unavailable')
     stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     if (disposed) { stream.getTracks().forEach((track) => track.stop()); return }
-    recorder = new MediaRecorder(stream)
+    const formats = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg']
+    const format = formats.find(type => MediaRecorder.isTypeSupported?.(type))
+    recorder = new MediaRecorder(stream, format ? { mimeType: format } : undefined)
     const chunks = []
     recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data) }
     recorder.onstop = () => {
-      const type = recorder.mimeType || 'audio/webm'
+      const type = chunks[0]?.type || recorder?.mimeType || format || 'audio/webm'
       const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm'
-      if (!disposed && chunks.length) choose(new File(chunks, 'voice.' + ext, { type }))
+      if (!disposed) {
+        if (chunks.length) choose(new File(chunks, 'voice.' + ext, { type }))
+        else error.value = 'Запись пуста. Попробуйте записать ещё раз.'
+      }
+      release()
+    }
+    recorder.onerror = () => {
+      recorder.onstop = null
+      error.value = 'Запись прервалась. Попробуйте ещё раз.'
       release()
     }
     recorder.start()
     recording.value = true
     timer = setTimeout(stop, 120_000)
-  } catch {
+  } catch (cause) {
     release()
-    error.value = 'Микрофон недоступен. Загрузите готовую запись.'
+    error.value = cause.name === 'NotAllowedError'
+      ? 'Разрешите доступ к микрофону в настройках браузера или Telegram.'
+      : 'Микрофон недоступен. Можно загрузить готовую запись.'
+  } finally {
+    requesting.value = false
   }
 }
 

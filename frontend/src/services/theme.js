@@ -1,6 +1,18 @@
 // Color theme set in the admin panel: { dark: { '--color-accent': '#ff8a3d' }, light: { ... } }.
 // It is written as a <style> after the app's own stylesheet, so it wins over the built-in palette.
 const KEY = 'ng_theme'
+const ADMIN_SCHEME_KEY = 'ng_admin_scheme'
+
+export function readAdminScheme() {
+  try {
+    const saved = localStorage.getItem(ADMIN_SCHEME_KEY)
+    return saved === 'light' || saved === 'dark' ? saved : null
+  } catch { return null }
+}
+
+export function saveAdminScheme(scheme) {
+  try { localStorage.setItem(ADMIN_SCHEME_KEY, scheme) } catch { /* private mode */ }
+}
 const SAFE_VAR = /^--[a-z0-9-]+$/
 const SAFE_COLOR = /^#[0-9a-f]{6}$/i
 
@@ -19,6 +31,8 @@ function block(vars) {
 
 export const theme = {
   current: { dark: {}, light: {} },
+  schemeOverride: null,
+  previewStyles: block,
 
   /** Applies a theme and remembers it, so the next start has the right colors before the first request. */
   apply(t, remember = true) {

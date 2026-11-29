@@ -43,14 +43,28 @@ class PaymentService
         return max(1, (int) ceil($rub / (float) config('neurogpt.stars.rub_per_star')));
     }
 
+    public const TOPUP_SUBSCRIPTION_DISCOUNT = 20;
+
+    public static function tokenPrice(int $price, User $user): int
+    {
+        return $user->hasActivePlan() ? self::subscriberTokenPrice($price) : $price;
+    }
+
+    private static function subscriberTokenPrice(int $price): int
+    {
+        return max(1, (int) round($price * (100 - self::TOPUP_SUBSCRIPTION_DISCOUNT) / 100));
+    }
+
     public static function tokenOffers(): Collection
     {
         return ShopItem::tokenOffers()->orderBy('amount')->orderBy('price')->orderBy('id')->get()->map(function (ShopItem $offer) {
             $description = json_decode($offer->description ?? '', true);
+            $subscriberPrice = self::subscriberTokenPrice($offer->price);
 
             return [
                 'id' => $offer->id, 'name' => $offer->text_name, 'tokens' => $offer->amount, 'price' => $offer->price,
                 'stars' => self::stars($offer->price), 'badge' => $offer->tag,
+                'subscriber_price' => $subscriberPrice, 'subscriber_stars' => self::stars($subscriberPrice),
                 'photo' => $description['photo'] ?? null, 'video' => $description['video'] ?? null,
             ];
         });
@@ -84,11 +98,18 @@ class PaymentService
 
         $stars = $method === 'stars';
         $payment = DB::transaction(function () use ($user, $stars, $attrs, $promo, $expected) {
-            $quote = $promo ? $this->promos->quote($promo, $attrs['amount'], reserve: true) : [];
-            $price = $quote['amount'] ?? $attrs['amount'];
+            $base = $attrs['purpose'] === 'topup'
+                ? self::tokenPrice($attrs['amount'], User::whereKey($user->id)->lockForUpdate()->firstOrFail())
+                : $attrs['amount'];
+            $quote = $promo ? $this->promos->quote($promo, $base, reserve: true) : [];
+            $price = $quote['amount'] ?? $base;
             $payable = $stars ? self::stars($price) : $price;
             if ($expected !== null && $payable !== $expected) {
-                throw ValidationException::withMessages(['promo' => 'Цена после скидки изменилась. Примените промокод ещё раз.']);
+                throw ValidationException::withMessages([
+                    $promo ? 'promo' : 'expected_payable' => $promo
+                        ? 'Цена изменилась. Примените промокод ещё раз.'
+                        : 'Цена изменилась. Проверьте новую сумму перед оплатой.',
+                ]);
             }
 
             return Payment::create(array_merge($attrs, $quote, [

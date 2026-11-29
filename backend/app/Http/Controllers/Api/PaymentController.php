@@ -109,7 +109,8 @@ class PaymentController extends Controller
         $offers = $data['kind'] === 'plan' ? SubscriptionCatalog::purchasable() : ShopItem::tokenOffers();
         $offer = $offers->find($data['offer_id']);
         abort_unless($offer, 404);
-        $quote = $promos->quote($data['promo'], $offer->price);
+        $price = $data['kind'] === 'topup' ? PaymentService::tokenPrice($offer->price, $request->user()) : $offer->price;
+        $quote = $promos->quote($data['promo'], $price);
 
         return response()->json(['price' => $quote['amount'], 'stars' => PaymentService::stars($quote['amount'])]);
     }

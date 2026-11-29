@@ -232,7 +232,7 @@ class GenerationService
         }
         $ext = match ($file->getMimeType()) {
             'audio/mpeg' => 'mp3',
-            'audio/mp4' => 'm4a',
+            'audio/mp4', 'audio/x-m4a', 'audio/m4a', 'video/mp4' => 'm4a',
             'audio/aac' => 'aac',
             'audio/ogg' => 'ogg',
             'audio/flac', 'audio/x-flac' => 'flac',

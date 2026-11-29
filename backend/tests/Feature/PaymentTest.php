@@ -98,6 +98,26 @@ class PaymentTest extends TestCase
         Http::assertSent(fn ($r) => str_contains($r->url(), 'answerPreCheckoutQuery') && $r['pre_checkout_query_id'] === 'q2' && $r['ok'] === false);
     }
 
+    public function test_any_active_subscription_reduces_the_topup_invoice_and_expired_subscriptions_do_not(): void
+    {
+        $this->fakeTelegram();
+        $subscriber = $this->user(1, 0, 'club');
+        $expired = $this->user(2, 0, 'pro');
+        $expired->setPlan('pro', now()->subDay())->save();
+        $offer = ShopItem::tokenOffers()->where('amount', 500)->firstOrFail();
+        $payload = ['offer_id' => $offer->id, 'expected_price' => 450, 'method' => 'stars'];
+
+        $this->as(1)->getJson('/api/bootstrap')->assertJsonPath('packs.1.subscriber_price', 360);
+        $id = $this->as(1)->postJson('/api/payments/topup', $payload + ['expected_payable' => 180])
+            ->assertCreated()->assertJsonPath('data.amount', 180)->json('data.id');
+        $this->assertSame('360.00', Payment::findOrFail($id)->rub_amount);
+        $this->as(2)->postJson('/api/payments/topup', $payload + ['expected_payable' => 180])
+            ->assertUnprocessable()->assertJsonValidationErrors('expected_payable');
+        $this->as(2)->postJson('/api/payments/topup', $payload + ['expected_payable' => 225])
+            ->assertCreated()->assertJsonPath('data.amount', 225);
+        $this->assertSame('club', $subscriber->activePlan());
+    }
+
     public function test_stars_checks_reject_foreign_and_forged_invoices(): void
     {
         $this->fakeTelegram();

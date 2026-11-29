@@ -117,6 +117,21 @@ class PromoPayLinkTest extends TestCase
         $check('first', 3)->assertStatus(422)->assertJsonPath('code', 'promo_new_buyers');
     }
 
+    public function test_subscriber_topup_combines_the_discount_with_a_promo_in_yookassa(): void
+    {
+        $this->admin()->postJson('/api/admin/promos', [
+            'type' => 'percent', 'name' => 'spring20', 'discount' => 20, 'uses' => 2,
+        ])->assertCreated();
+        $this->user(200, 0, 'plus');
+        $this->fakeYooKassa('yk_subscriber', '160.00');
+        $this->as(200)->postJson('/api/payments/promo', ['kind' => 'topup', 'offer_id' => 3, 'promo' => 'spring20'])
+            ->assertOk()->assertJsonPath('price', 160)->assertJsonPath('stars', 80);
+        $this->as(200)->postJson('/api/payments/topup', [
+            'offer_id' => 3, 'expected_price' => 249, 'expected_payable' => 160, 'promo' => 'spring20', 'method' => 'card',
+        ])->assertCreated()->assertJsonPath('data.amount', 160)->assertJsonPath('data.tokens', 500);
+        Http::assertSent(fn ($r) => $r->url() === 'https://api.yookassa.ru/v3/payments' && $r['amount']['value'] === '160.00');
+    }
+
     public function test_paying_with_a_promo_charges_the_discounted_price_and_counts_one_use(): void
     {
         $inviter = $this->user(100, 0);

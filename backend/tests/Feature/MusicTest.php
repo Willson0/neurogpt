@@ -97,6 +97,7 @@ class MusicTest extends TestCase
             'user_id' => $user->id, 'kind' => 'song', 'status' => 'done', 'cost' => 30,
             'result_path' => 'generations/song.wav',
         ]);
+        Storage::disk('public')->put($song->result_path, $this->audio());
         $file = UploadedFile::fake()->image('cover.png');
         $image = file_get_contents($file->getPathname());
         config([
@@ -105,6 +106,8 @@ class MusicTest extends TestCase
             'neurogpt.providers.openai.image_size' => 'ratio',
         ]);
         Http::fake([
+            'api.telegram.org/*/sendPhoto' => Http::response(['ok' => true, 'result' => ['message_id' => 73]]),
+            'api.telegram.org/*/sendDocument' => Http::response(['ok' => true, 'result' => ['message_id' => 74]]),
             'api.hydraai.ru/v1/chat/completions' => Http::response(['choices' => [['message' => ['content' => "[Verse]\nКуплет"]]]]),
             'api.hydraai.ru/v1/images/generations' => Http::sequence()
                 ->push(['data' => [['b64_json' => base64_encode($image)]]])
@@ -117,6 +120,9 @@ class MusicTest extends TestCase
             ->assertCreated()->json('data.0.id');
         $this->as(101)->getJson('/api/generations/'.$cover)->assertJsonPath('data.music.parent_id', $song->id);
         Storage::disk('public')->assertExists(Generation::findOrFail($cover)->result_path);
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/sendPhoto') && str_contains($r->body(), 'Обложка'));
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/sendDocument')
+            && str_contains($r->body(), '"message_id":73') && str_contains($r->body(), '.wav'));
         $failed = $this->as(101)->postJson('/api/music', ['operation' => 'cover', 'source_id' => $song->id, 'prompt' => 'Море ночью'])
             ->assertCreated()->json('data.0.id');
         $this->assertSame('failed', Generation::findOrFail($failed)->status);
@@ -210,6 +216,66 @@ class MusicTest extends TestCase
         $this->assertSame('failed', $g->status);
         Storage::disk('local')->assertMissing($g->input_path);
         $this->assertSame(100, User::findOrFail(101)->balance);
+    }
+
+    public function test_m4a_recordings_are_uploaded_to_suno_as_mp3(): void
+    {
+        if (! (new \Symfony\Component\Process\ExecutableFinder)->find('ffmpeg')) {
+            $this->markTestSkipped('FFmpeg is required for audio conversion.');
+        }
+        $path = tempnam(sys_get_temp_dir(), 'ng-test-audio-');
+        try {
+            (new \Symfony\Component\Process\Process([
+                'ffmpeg', '-loglevel', 'error', '-f', 'wav', '-i', 'pipe:0',
+                '-c:a', 'aac', '-f', 'ipod', '-y', $path,
+            ], input: $this->audio()))->mustRun();
+            $file = new UploadedFile($path, 'voice.m4a', 'audio/mp4', null, true);
+            $this->user(101, 100);
+            $uploaded = null;
+            Http::fake([
+                'kieai.redpandaai.co/api/file-stream-upload' => function ($request) use (&$uploaded) {
+                    $uploaded = $request->body();
+
+                    return Http::response(['code' => 200, 'data' => ['downloadUrl' => 'https://example.test/voice.mp3']]);
+                },
+                'api.kie.ai/api/v1/jobs/createTask' => Http::response(['code' => 200, 'data' => ['taskId' => 'apple-voice']]),
+                'api.kie.ai/api/v1/jobs/recordInfo*' => Http::response(['code' => 200, 'data' => [
+                    'state' => 'generating', 'resultJson' => '{"data":{"verify_phrase_text":"Проверка голоса"}}',
+                ]]),
+            ]);
+            $id = $this->as(101)->post('/api/music', [
+                'operation' => 'voice_phrase', 'start' => 0, 'end' => 1, 'file' => $file,
+            ], ['Accept' => 'application/json'])->assertCreated()->json('data.0.id');
+            $this->as(101)->getJson('/api/generations/'.$id)->assertJsonPath('data.music.phrase', 'Проверка голоса');
+            $this->assertNotNull($uploaded);
+            $this->assertStringContainsString('.mp3"', $uploaded);
+            $this->assertStringContainsString('ID3', $uploaded);
+            Http::assertSent(fn ($r) => str_ends_with($r->url(), '/createTask') && $r['input']['voice_url'] === 'https://example.test/voice.mp3');
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function test_music_api_distinguishes_provider_errors_for_all_suno_models(): void
+    {
+        $user = $this->user(101, 100);
+        Http::fake([
+            'api.kie.ai/api/v1/jobs/createTask' => Http::sequence()
+                ->push(['code' => 402, 'msg' => 'Insufficient credits'])
+                ->push(['code' => 429, 'msg' => 'Rate limit exceeded'])
+                ->push(['code' => 422, 'msg' => 'Uploaded audio is too short']),
+        ]);
+        foreach (['suno-v6' => 'credits', 'suno-v6-mini' => 'rate_limit', 'suno-v6-wild' => 'audio_duration'] as $model => $error) {
+            $id = $this->as(101)->postJson('/api/music', [
+                'operation' => 'generate', 'model' => $model, 'prompt' => 'Тест',
+            ])->assertCreated()->json('data.0.id');
+            $this->as(101)->getJson('/api/generations/'.$id)->assertJsonPath('data.error', $error);
+            $this->assertSame(100, $user->refresh()->balance);
+        }
+        $this->setBalance($user, 0);
+        $this->as(101)->postJson('/api/music', ['operation' => 'generate', 'prompt' => 'Тест'])
+            ->assertStatus(402)->assertJsonPath('code', 'music_balance')
+            ->assertJsonPath('message', 'Произошла неожиданная ошибка. Мы сообщили разработчикам.');
     }
 
     public function test_incompatible_inputs_are_rejected_before_billing(): void

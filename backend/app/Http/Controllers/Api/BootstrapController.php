@@ -47,6 +47,7 @@ class BootstrapController extends Controller
             ])->values(),
             'news' => News::visible()->get(['id', 'title', 'subtitle', 'sticker', 'style', 'action']),
             'packs' => PaymentService::tokenOffers(),
+            'topup_subscription_discount' => PaymentService::TOPUP_SUBSCRIPTION_DISCOUNT,
             'subscription_offers' => SubscriptionCatalog::offers(),
             // Prompts and provider settings stay on the server: the app only gets what it shows.
             'tools' => collect(config('neurogpt.tools'))->only($activeTools)->map(fn ($t, $id) => [

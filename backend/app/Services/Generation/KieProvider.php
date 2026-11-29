@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
+use Symfony\Component\Process\Process;
 
 /**
  * kie.ai jobs API (https://docs.kie.ai): video models, image-to-video, upscale and background removal.
@@ -74,7 +76,7 @@ class KieProvider implements AsyncProvider, Provider
     {
         $fields = $generation->params['music']['upload_fields'] ?? [];
         if (! $fields) {
-            return $this->music->request($generation, $inputPath ? $this->uploadMusicFile($inputPath, $generation) : null);
+            return $this->music->request($generation, $inputPath ? $this->uploadMusicFile($inputPath, $generation, audio: true) : null);
         }
 
         $payload = $this->music->request($generation, null);
@@ -83,7 +85,7 @@ class KieProvider implements AsyncProvider, Provider
             if (! $files) {
                 throw new RuntimeException('Missing music references');
             }
-            $payload['input'][$field] = array_map(fn ($file) => $this->uploadMusicFile($file, $generation), $files);
+            $payload['input'][$field] = array_map(fn ($file) => $this->uploadMusicFile($file, $generation, audio: in_array($field, ['audio_urls', 'upload_url_list'], true)), $files);
         }
 
         return $payload;
@@ -117,7 +119,7 @@ class KieProvider implements AsyncProvider, Provider
         $body = $res->json() ?? [];
         $code = (int) ($body['code'] ?? $res->status());
         if ($code !== 200) {
-            $this->refuse($code, (string) ($body['msg'] ?? 'createTask failed'));
+            $this->refuse($code, (string) ($body['msg'] ?? 'createTask failed'), isset($generation->params['music']));
         }
 
         return $body['data'] ?? [];
@@ -142,8 +144,8 @@ class KieProvider implements AsyncProvider, Provider
 
         // Rate limit, maintenance or a hiccup on their side: the task itself is fine, ask again later.
         if ($code !== 200) {
-            if (in_array($code, [401, 404, 422], true)) {
-                $this->refuse($code, (string) ($body['msg'] ?? 'recordInfo failed'));
+            if (in_array($code, $music ? [400, 401, 402, 403, 404, 422, 451] : [401, 404, 422], true)) {
+                $this->refuse($code, (string) ($body['msg'] ?? 'recordInfo failed'), $music !== null);
             }
 
             return null;
@@ -152,8 +154,16 @@ class KieProvider implements AsyncProvider, Provider
         $data = $body['data'] ?? [];
         $state = $data['state'] ?? '';
 
-        if ($state === 'fail' && ($music['operation'] ?? null) !== 'voice_retry') {
-            $this->refuse((int) ($data['failCode'] ?? 501), (string) ($data['failMsg'] ?? 'Generation failed'));
+        $failedCode = (int) ($data['failCode'] ?? $data['errorCode'] ?? 501);
+        if ($state === 'fail' && (($music['operation'] ?? null) !== 'voice_retry' || $failedCode === 402)) {
+            $operation = $music['operation'] ?? null;
+            // Suno uses these terminal codes differently from HTTP upload responses.
+            $reason = match (true) {
+                $music && $failedCode === 408 => 'rate_limit',
+                in_array($operation, ['cover_audio', 'extend_upload'], true) && $failedCode === 413 => 'copyright',
+                default => null,
+            };
+            $this->refuse($failedCode, (string) ($data['failMsg'] ?? $data['errorMessage'] ?? 'Generation failed'), $music !== null, $reason);
         }
         $result = $data['resultJson'] ?? null;
         $result = is_string($result) ? json_decode($result, true) : $result;
@@ -244,16 +254,65 @@ class KieProvider implements AsyncProvider, Provider
         return $url;
     }
 
-    private function uploadMusicFile(string $path, Generation $generation): string
+    private function uploadMusicFile(string $path, Generation $generation, bool $audio): string
+    {
+        $extension = pathinfo($path, PATHINFO_EXTENSION);
+        if (! $audio || in_array($extension, ['mp3', 'wav'], true)) {
+            return $this->streamMusicFile($path, $extension, $generation);
+        }
+
+        $format = match (mime_content_type($path)) {
+            'audio/mp4', 'audio/x-m4a', 'audio/m4a', 'video/mp4' => 'mov',
+            'audio/aac' => 'aac',
+            'audio/ogg' => 'ogg',
+            'audio/flac', 'audio/x-flac' => 'flac',
+            'audio/webm', 'video/webm' => 'matroska',
+            'audio/mpeg' => 'mp3',
+            'audio/x-wav', 'audio/wav' => 'wav',
+            default => throw new MusicFailure('audio_format', 'Unsupported audio upload'),
+        };
+        $converted = tempnam(sys_get_temp_dir(), 'ng-audio-');
+        if ($converted === false) {
+            throw new RuntimeException('Cannot create temporary audio file');
+        }
+
+        try {
+            $process = new Process([
+                'ffmpeg', '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file',
+                '-f', $format, '-i', $path, '-map', '0:a:0', '-map_metadata', '-1', '-vn',
+                '-c:a', 'libmp3lame', '-ac', '2', '-b:a', '128k', '-fs', '20971520', '-f', 'mp3', '-y', $converted,
+            ], timeout: 45);
+            try {
+                $process->run();
+            } catch (ProcessTimedOutException) {
+                throw new MusicFailure('timeout', 'Audio conversion timed out');
+            }
+            if ($process->getExitCode() === 127) {
+                throw new MusicFailure('unavailable', 'Audio converter is unavailable');
+            }
+            if (! $process->isSuccessful() || ! filesize($converted)) {
+                throw new MusicFailure('audio_format', 'Unable to decode audio upload');
+            }
+            if (filesize($converted) >= 20 * 1024 * 1024) {
+                throw new MusicFailure('size', 'Converted audio exceeds the upload limit');
+            }
+
+            return $this->streamMusicFile($converted, 'mp3', $generation);
+        } finally {
+            unlink($converted);
+        }
+    }
+
+    private function streamMusicFile(string $path, string $extension, Generation $generation): string
     {
         $stream = fopen($path, 'rb');
         if (! $stream) {
             throw new RuntimeException('Cannot read music upload');
         }
         try {
-            $response = ProviderJournal::request('kie', 'upload_media', fn () => $this->http(60)->attach('file', $stream, basename($path))
-                ->post(config('neurogpt.providers.kie.stream_upload_url'), ['uploadPath' => 'neurogpt/music', 'fileName' => Str::uuid().'.'.pathinfo($path, PATHINFO_EXTENSION),
-                ]), generation: $generation);
+            $filename = Str::uuid().'.'.$extension;
+            $response = ProviderJournal::request('kie', 'upload_media', fn () => $this->http(60)->attach('file', $stream, $filename)
+                ->post(config('neurogpt.providers.kie.stream_upload_url'), ['uploadPath' => 'neurogpt/music', 'fileName' => $filename]), generation: $generation);
         } finally {
             if (is_resource($stream)) {
                 fclose($stream);
@@ -261,7 +320,7 @@ class KieProvider implements AsyncProvider, Provider
         }
         $url = $response->json('data.downloadUrl');
         if ((int) ($response->json('code') ?? $response->status()) !== 200 || ! is_string($url) || ! str_starts_with($url, 'https://')) {
-            $this->refuse((int) ($response->json('code') ?? $response->status()), 'music file upload: '.($response->json('msg') ?? 'no download URL'));
+            $this->refuse((int) ($response->json('code') ?? $response->status()), 'music file upload: '.($response->json('msg') ?? 'no download URL'), true);
         }
 
         return $url;
@@ -320,13 +379,16 @@ class KieProvider implements AsyncProvider, Provider
     }
 
     /** @return never */
-    private function refuse(int $code, string $message): void
+    private function refuse(int $code, string $message, bool $music = false, ?string $reason = null): never
     {
         $key = (string) config('neurogpt.providers.kie.api_key');
         if ($key !== '') {
             $message = str_replace($key, '<api-key>', $message);
         }
         $message = Str::limit((string) preg_replace('#https?://[^\s"\']+#', '<url>', Bot::scrub($message)), 300);
+        if ($music) {
+            throw new MusicFailure($reason ?? MusicFailure::providerReason($code, $message), "kie.ai error $code: ".$message);
+        }
         if (ProviderJournal::isCopyright($message)) {
             throw new \RuntimeException("kie.ai copyright $code: ".$message);
         }

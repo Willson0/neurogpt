@@ -10,9 +10,11 @@ use App\Http\Resources\GenerationResource;
 use App\Http\Resources\UserResource;
 use App\Models\Generation;
 use App\Services\Generation\GenerationService;
+use App\Services\Generation\MusicFailure;
 use App\Services\Generation\PromptService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
 class GenerationController extends Controller
@@ -37,11 +39,15 @@ class GenerationController extends Controller
             $q->whereIn('status', ['done', 'queued', 'processing']);
         }
 
+        $active = ($filters['kind'] ?? null) === 'song' && $request->integer('page', 1) === 1
+            ? GenerationResource::collection((clone $q)->whereIn('status', ['queued', 'processing'])->get())
+            : null;
         $page = $q->paginate(30);
 
         return response()->json([
             'data' => GenerationResource::collection($page->items()),
             'next_page' => $page->hasMorePages() ? $page->currentPage() + 1 : null,
+            ...($active !== null ? ['active' => $active] : []),
         ]);
     }
 
@@ -95,6 +101,13 @@ class GenerationController extends Controller
         } catch (ModelLocked $e) {
             return response()->json(['message' => 'Model requires a subscription', 'code' => 'model_locked', 'plan' => $e->plan], 403);
         } catch (InsufficientBalance $e) {
+            if ($data['kind'] === 'song') {
+                Log::warning('Music request rejected: insufficient balance', [
+                    'user_id' => $request->user()->id, 'operation' => $data['music']['operation'] ?? 'generate',
+                ]);
+
+                return response()->json(['message' => MusicFailure::REPORTED, 'code' => 'music_balance'], 402);
+            }
             return response()->json([
                 'message' => 'Not enough tokens', 'code' => 'insufficient_balance',
                 'required' => $e->required, 'balance' => $e->balance,

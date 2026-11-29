@@ -1,34 +1,37 @@
 <template>
-  <article class="music-track" :id="'music-track-' + generation.id + '-' + index">
-    <div class="music-track-head">
+  <details class="music-track" :id="'music-track-' + generation.id + '-' + index" name="music-library-track" @toggle="onToggle">
+    <summary class="music-track-head">
       <img v-if="cover?.result_url" class="music-art" :src="cover.result_url" alt="Обложка трека" loading="lazy">
       <span v-else class="music-art music-art-fallback"><svg class="ic" aria-hidden="true"><use href="#i-music" /></svg></span>
       <div class="music-track-title">
         <h3>{{ track.title || generation.music?.name || generation.prompt || 'Без названия' }}</h3>
         <p>{{ version }}<template v-if="track.duration"> · {{ duration }}</template></p>
       </div>
-    </div>
-    <audio controls preload="none" :src="track.url" :aria-label="track.title || generation.prompt || version" @play="pauseOthers" />
-    <div class="music-track-actions">
-      <button type="button" class="pill-btn" :disabled="downloading" @click="download"><svg class="ic-s" aria-hidden="true"><use href="#i-down" /></svg>{{ downloading ? 'Готовим файл…' : 'Скачать' }}</button>
-      <button type="button" class="pill-btn" :disabled="sending" @click="send">{{ sending ? 'Отправляем…' : 'В чат' }}</button>
-      <button type="button" class="pill-btn" @click="edit('cover')">{{ cover?.result_url ? 'Новая обложка' : 'Создать обложку' }} · {{ tok(app.musicPrices.cover ?? 0) }}</button>
-      <a v-if="cover?.result_url" :href="cover.result_url" class="pill-btn" target="_blank" rel="noopener">Обложка</a>
-    </div>
-    <details class="music-more">
-      <summary>Обработка трека</summary>
+      <span class="music-track-chevron" aria-hidden="true"></span>
+    </summary>
+    <div class="music-track-detail">
+      <audio ref="player" controls preload="none" :src="track.url" :aria-label="track.title || generation.prompt || version" @play="pauseOthers" />
       <div class="music-track-actions">
-        <button v-if="track.editable && !['wav', 'stems'].includes(generation.music?.operation)" type="button" class="pill-btn" @click="edit('cover_audio')">Кавер на этот трек</button>
-        <button v-if="track.editable" type="button" class="pill-btn" @click="edit('extend')">Продолжить</button>
-        <button v-if="track.editable && (!track.duration || track.duration >= 20)" type="button" class="pill-btn" @click="edit('replace')">Заменить фрагмент</button>
-        <button v-if="track.editable && ['generate', 'extend'].includes(generation.music?.operation)" type="button" class="pill-btn" @click="edit('persona')">Сохранить стиль</button>
-        <button v-if="track.editable" type="button" class="pill-btn" @click="edit('wav')">Экспорт WAV</button>
-        <button v-if="track.editable" type="button" class="pill-btn" @click="edit('stems')">Разделить дорожки</button>
+        <button type="button" class="pill-btn" :disabled="downloading" @click="download"><svg class="ic-s" aria-hidden="true"><use href="#i-down" /></svg>{{ downloading ? 'Готовим файл…' : 'Скачать' }}</button>
+        <button type="button" class="pill-btn" :disabled="sending" @click="send">{{ sending ? 'Отправляем…' : 'В чат' }}</button>
+        <button type="button" class="pill-btn" @click="edit('cover')">{{ cover?.result_url ? 'Новая обложка' : 'Создать обложку' }} · {{ tok(app.musicPrices.cover ?? 0) }}</button>
+        <a v-if="cover?.result_url" :href="cover.result_url" class="pill-btn" target="_blank" rel="noopener">Обложка</a>
       </div>
-    </details>
-    <details v-if="track.lyrics" class="music-more"><summary>Текст песни</summary><p class="music-lyrics">{{ track.lyrics }}</p></details>
-    <p v-if="error" class="music-error" role="alert">{{ error }}</p>
-  </article>
+      <details class="music-more">
+        <summary>Обработка трека</summary>
+        <div class="music-track-actions">
+          <button v-if="track.editable && !['wav', 'stems'].includes(generation.music?.operation)" type="button" class="pill-btn" @click="edit('cover_audio')">Кавер на этот трек</button>
+          <button v-if="track.editable" type="button" class="pill-btn" @click="edit('extend')">Продолжить</button>
+          <button v-if="track.editable && (!track.duration || track.duration >= 20)" type="button" class="pill-btn" @click="edit('replace')">Заменить фрагмент</button>
+          <button v-if="track.editable && ['generate', 'extend'].includes(generation.music?.operation)" type="button" class="pill-btn" @click="edit('persona')">Сохранить стиль</button>
+          <button v-if="track.editable" type="button" class="pill-btn" @click="edit('wav')">Экспорт WAV</button>
+          <button v-if="track.editable" type="button" class="pill-btn" @click="edit('stems')">Разделить дорожки</button>
+        </div>
+      </details>
+      <details v-if="track.lyrics" class="music-more"><summary>Текст песни</summary><p class="music-lyrics">{{ track.lyrics }}</p></details>
+      <p v-if="error" class="music-error" role="alert">{{ error }}</p>
+    </div>
+  </details>
 </template>
 
 <script setup>
@@ -44,12 +47,14 @@ const app = useApp()
 const sending = ref(false)
 const downloading = ref(false)
 const error = ref('')
+const player = ref(null)
 const duration = computed(() => {
   const seconds = Math.round(props.track.duration)
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 })
 const version = computed(() => 'Вариант ' + (props.index + 1) + (props.generation.music?.model ? ' · ' + props.generation.music.model.replaceAll('_', ' ') : ''))
 
+function onToggle(event) { if (!event.currentTarget.open) player.value?.pause() }
 function pauseOthers(event) { emit('play', event.currentTarget) }
 function edit(operation) { emit('edit', { operation, generation: props.generation, track: props.track, index: props.index }) }
 

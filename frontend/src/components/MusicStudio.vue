@@ -13,6 +13,21 @@
       <button v-for="item in tabs" :key="item.id" type="button" :aria-pressed="tab === item.id" @click="selectTab(item.id)">{{ item.label }}</button>
     </nav>
 
+    <div v-if="visibleJobs.length" class="music-queue" aria-label="Задачи студии" aria-live="polite">
+      <h2 v-if="activeJobs.length">Генерации в процессе</h2>
+      <template v-for="(item, index) in visibleJobs" :key="item.id">
+        <h2 v-if="index === activeJobs.length">Ошибки и отмены</h2>
+        <div class="music-job">
+          <span><b>{{ item.title }}</b><small>{{ statusLabel(item) }}</small></span>
+          <button v-if="item.status === 'queued'" type="button" class="pill-btn" :disabled="cancelling === item.id" @click="cancel(item)">Отменить</button>
+          <div v-else-if="item.status === 'failed' || item.status === 'cancelled'" class="music-chips">
+            <button v-if="app.musicRecoveries[item.id]" type="button" class="pill-btn" :disabled="busy" @click="offerRestore(item.id, app.musicRecoveries[item.id])">{{ restorePrompt === item.id ? 'Заменить текущий черновик' : 'Восстановить форму' }}</button>
+            <button type="button" class="pill-btn" @click="dismiss(item.id)" aria-label="Скрыть уведомление">Скрыть</button>
+          </div>
+        </div>
+      </template>
+    </div>
+
     <div v-if="app.musicSendRecovery" class="music-job" role="status">
       <span><b>Заявку не удалось подтвердить</b><small>{{ app.musicSendRecovery.error || 'Можно восстановить поля и файлы.' }}</small></span>
       <div class="music-chips">
@@ -197,7 +212,7 @@
           <label v-for="slider in sliderSettings.filter(item => !editForm.instrumental || item.id !== 'audio_weight')" :key="slider.id" class="music-field"><span>{{ slider.label }} <small>{{ editForm[slider.id] ?? 'Авто' }}</small></span><input type="range" min="0" :max="slider.max" :step="slider.step" :value="editForm[slider.id] ?? slider.default" @input="editForm[slider.id] = Number($event.target.value)"><button v-if="editForm[slider.id] != null" type="button" class="music-reset" @click="delete editForm[slider.id]">Сбросить</button></label>
         </div>
       </details>
-      <label v-if="!['cover', 'persona'].includes(editing.operation)" class="music-check"><input v-model="editForm.auto_send" type="checkbox"> Отправить в Telegram</label>
+      <label v-if="editing.operation !== 'persona'" class="music-check"><input v-model="editForm.auto_send" type="checkbox"> Отправить в Telegram</label>
       <p v-if="error" class="music-error" role="alert">{{ error }}</p>
       <button class="music-submit" type="submit" :disabled="busy">{{ busy ? 'Отправляем…' : editLabels[editing.operation] + ' · ' + priceLabel(editing.operation, editForm.model) }}</button>
     </form>
@@ -254,16 +269,6 @@
       <button v-if="nextPage || loadError" type="button" class="pill-btn" :disabled="loading" @click="load(nextPage || 1)">{{ loadError ? 'Повторить загрузку' : 'Показать ещё' }}</button>
     </section>
 
-    <div v-if="visibleJobs.length" class="music-queue" aria-live="polite">
-      <div v-for="item in visibleJobs" :key="item.id" class="music-job">
-        <span><b>{{ item.title }}</b><small>{{ statusLabel(item) }}</small></span>
-        <button v-if="item.status === 'queued'" type="button" class="pill-btn" :disabled="cancelling === item.id" @click="cancel(item)">Отменить</button>
-        <div v-else-if="item.status === 'failed' || item.status === 'cancelled'" class="music-chips">
-          <button v-if="app.musicRecoveries[item.id]" type="button" class="pill-btn" :disabled="busy" @click="offerRestore(item.id, app.musicRecoveries[item.id])">{{ restorePrompt === item.id ? 'Заменить текущий черновик' : 'Восстановить форму' }}</button>
-          <button type="button" class="pill-btn" @click="dismiss(item.id)" aria-label="Скрыть уведомление">Скрыть</button>
-        </div>
-      </div>
-    </div>
   </section>
 </template>
 
@@ -314,7 +319,7 @@ const blankDraft = (model = models.value.find(m => !app.isLocked(m))?.id || 'sun
   model, custom_mode: false, prompt: '', title: '', style: '',
   lyrics: '', lyricPrompt: '', instrumental: false, duration: '', vocal_gender: '', negative_tags: '',
   style_weight: '', weirdness_constraint: '', audio_weight: '', variety: '', profile_id: '',
-  auto_send: false,
+  auto_send: true,
 })
 if (!app.musicDraft) app.musicDraft = blankDraft()
 const draft = app.musicDraft
@@ -409,10 +414,11 @@ watch(() => ({
   price: app.musicPrices.generate ?? chosenModel.value?.price ?? 0,
 }), value => { app.musicComposer = value }, { immediate: true })
 const activeJobs = computed(() => jobs.value.filter(item => ['queued', 'processing'].includes(item.status)))
-const visibleJobs = computed(() => jobs.value.filter(item => !dismissed.value.has(item.id) && (
-  ['queued', 'processing'].includes(item.status) || (['failed', 'cancelled'].includes(item.status)
-    && (app.musicRecoveries[item.id] || tabJobs.value.includes(item.id) || Date.now() - new Date(item.finished_at).getTime() < 10 * 60_000))
-)).slice(0, 8))
+const visibleJobs = computed(() => [
+  ...activeJobs.value,
+  ...jobs.value.filter(item => !dismissed.value.has(item.id) && ['failed', 'cancelled'].includes(item.status)
+    && (app.musicRecoveries[item.id] || tabJobs.value.includes(item.id) || Date.now() - new Date(item.finished_at).getTime() < 10 * 60_000)).slice(0, 8),
+])
 const tracks = computed(() => {
   const covers = new Map()
   for (const job of jobs.value) {
@@ -500,7 +506,7 @@ async function load(page = 1) {
   try {
     const result = await api.generations({ kind: 'song', page, include_failed: 1 })
     if (closed) return
-    updateJobs(result.data)
+    updateJobs([...(result.active || []), ...result.data])
     nextPage.value = result.next_page
     loadError.value = false
     restoreTasks()
@@ -535,7 +541,18 @@ function statusLabel(item) {
   if (item.status === 'processing') return 'В работе'
   if (item.status === 'cancelled') return 'Отменено'
   const messages = {
-    copyright: 'Suno отклонил исходник по авторским правам. Для новой песни с похожим характером выберите «По аудио» → «Звучание».',
+    credits: 'Произошла неожиданная ошибка. Мы сообщили разработчикам.',
+    copyright: 'Запрос отклонён из-за ограничения по авторским правам. Измените описание или используйте другую запись.',
+    audio_format: 'Не удалось прочитать аудио. Запишите его заново или выберите другой файл.',
+    audio_duration: 'Длительность аудио не подходит для этой операции. Проверьте длину записи или границы фрагмента.',
+    voice_verification: 'Запись не прошла проверку голоса. Чётко произнесите показанную фразу тем же голосом, без музыки и постороннего шума.',
+    input: 'Сервис отклонил параметры. Проверьте описание, настройки и исходные файлы.',
+    size: 'Файл слишком большой для обработки. Выберите файл меньшего размера.',
+    not_found: 'Сервис не нашёл исходный файл или задачу. Выберите другой трек или загрузите файл заново.',
+    conflict: 'Сервис не может обработать задачу в текущем состоянии. Обновите страницу и проверьте список задач.',
+    rate_limit: 'Сервис получил слишком много запросов. Подождите немного и попробуйте ещё раз.',
+    result: 'Сервис не вернул готовый результат. Попробуйте ещё раз.',
+    upstream: 'Сервис генерации не смог обработать задачу из-за сбоя. Попробуйте позже.',
     content_filtered: 'Запрос отклонён модерацией. Измените описание или исходный файл.',
     unavailable: 'Модель временно недоступна. Попробуйте позже.',
     timeout: 'Истекло время ожидания. Попробуйте ещё раз.',
@@ -650,10 +667,19 @@ async function submit(operation, fields, file, uploads, snapshot) {
     }
     return job
   } catch (e) {
-    if (e.status === 422) error.value = Object.values(e.body?.errors || {}).flat()[0] || 'Проверьте параметры.'
-    else if (e.status === 413) error.value = 'Размер загрузки превышает лимит.'
+    if (e.status === 402) error.value = 'Произошла неожиданная ошибка. Мы сообщили разработчикам.'
+    else if (e.status === 422) {
+      const errors = Object.values(e.body?.errors || {}).flat()
+      error.value = errors.find(message => /[А-Яа-яЁё]/.test(message)) || 'Проверьте формат, длину и значения заполненных полей.'
+    } else if (e.status === 413) error.value = 'Размер загрузки превышает лимит.'
     else if (e.status === 404) error.value = 'Модель, профиль или исходный трек недоступны.'
-    else app.handleActionError(e)
+    else if (e.status === 401) error.value = 'Сеанс истёк. Откройте приложение заново из Telegram.'
+    else if (e.status === 403) error.value = e.code === 'model_locked' ? 'Эта модель доступна по подписке.' : 'У вас нет доступа к этой операции.'
+    else if (e.status === 429) error.value = e.code === 'too_many_active'
+      ? 'Уже запущено максимальное число генераций. Дождитесь завершения одной из них.'
+      : 'Слишком много запросов. Подождите немного и повторите попытку.'
+    else if (e.status === 0 || e.status === 504) error.value = 'Сервер не подтвердил приём запроса. Проверьте список генераций перед повторной отправкой.'
+    else error.value = 'Не удалось отправить запрос на генерацию. Попробуйте позже.'
     return null
   } finally {
     busy.value = false
@@ -684,6 +710,8 @@ async function generate() {
     error.value = ''
   } else if (!closed) {
     selectTab('library')
+    await nextTick()
+    studio.value?.querySelector('.music-queue')?.scrollIntoView({ block: 'nearest' })
   }
 }
 
@@ -720,7 +748,7 @@ function openEdit(details) {
     lyrics: details.reference ? draft.lyrics : details.operation === 'replace' ? track?.lyrics?.slice(0, 5000) || '' : '',
     description: '', start: details.operation === 'replace' ? 0 : '', end: '',
     stem_type: details.operation === 'stems' ? 'separate_vocal' : '',
-    instrumental: false, auto_send: draft.auto_send, negative_tags: '',
+    instrumental: false, auto_send: true, negative_tags: '',
   }
   editFile.value = null
   secondEditFile.value = null
@@ -807,7 +835,11 @@ async function focusJob(id) {
   try {
     if (!jobs.value.some(item => item.id === id)) updateJobs([(await api.generation(id)).data])
     await nextTick()
-    document.getElementById('music-track-' + id + '-0')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    const track = document.getElementById('music-track-' + id + '-0')
+    if (track) {
+      track.open = true
+      track.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    }
   } catch (e) {
     app.handleActionError(e)
   }

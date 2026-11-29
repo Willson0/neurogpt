@@ -6,7 +6,7 @@
       <div class="adm-card glass">
         <h3>Какую тему настраиваем</h3>
         <div class="filters"><button v-for="(n, k) in schemes" :key="k" type="button" class="chip" style="flex:1" :aria-pressed="String(scheme === k)" @click="setScheme(k)">{{ n }}</button></div>
-        <p class="adm-note">Приложение показывает тёмную или светлую тему по настройке Telegram у пользователя. Цвета меняются сразу на этом экране, а для всех после кнопки «Сохранить».</p>
+        <p class="adm-note">Пользователи видят тему своего Telegram. Цвета обновляются в предпросмотре, а после сохранения становятся доступны всем.</p>
       </div>
 
       <div class="adm-card glass">
@@ -16,7 +16,7 @@
         </div>
       </div>
 
-      <div class="adm-preview" aria-hidden="true">
+      <div ref="preview" class="adm-preview" :data-theme="scheme" :style="previewStyles" aria-hidden="true">
         <h3>Так выглядит приложение</h3>
         <p style="color:var(--color-muted);font-size:var(--text-2)">Второстепенный текст и <span style="color:var(--color-accent)">акцентный цвет</span>.</p>
         <div class="adm-bar">
@@ -52,7 +52,6 @@
 import { themeGroups } from './themeGroups'
 import { adminApi } from '../services/api'
 import { theme, toHex } from '../services/theme'
-import { tg } from '../services/telegram'
 import { section } from './shared'
 
 const ACCENT = ['--color-accent', '--plasma-1', '--plasma-2', '--plasma-3']
@@ -62,7 +61,7 @@ export default {
   name: 'AdminTheme',
   mixins: [section],
   data: () => ({
-    schemes: { dark: 'Тёмная', light: 'Светлая' }, scheme: 'dark', saved: copy(), draft: copy(), defaults: {},
+    schemes: { dark: 'Тёмная', light: 'Светлая' }, scheme: 'dark', saved: copy(theme.current), draft: copy(theme.current), defaults: {},
     presets: [
       { name: 'Океан', dark: ['#4da3ff', '#3d8bff', '#38b6ff', '#8fe9ff'], light: ['#1f6fd6', '#3d8bff', '#38b6ff', '#8fe9ff'] },
       { name: 'Лес', dark: ['#4cc38a', '#2fb37a', '#62cf7c', '#d6ec6f'], light: ['#1c8556', '#2fb37a', '#62cf7c', '#d6ec6f'] },
@@ -71,45 +70,48 @@ export default {
     ],
     groups: themeGroups,
   }),
-  computed: { dirty() { return JSON.stringify(this.draft) !== JSON.stringify(this.saved) } },
+  computed: {
+    dirty() { return JSON.stringify(this.draft) !== JSON.stringify(this.saved) },
+    previewStyles() { return theme.previewStyles(this.draft[this.scheme]) },
+  },
   mounted() {
     this.scheme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'
     this.load()
   },
-  beforeUnmount() {
-    // unsaved colors and the previewed scheme do not leave this screen
-    theme.apply(this.saved, false)
-    tg.applyTheme()
-  },
   methods: {
-    load() { return this.fetch(async () => { this.saved = copy((await adminApi.settings()).data.theme); this.draft = copy(this.saved); this.readDefaults() }) },
+    async load() {
+      await this.fetch(async () => {
+        this.saved = copy((await adminApi.settings()).data.theme)
+        this.draft = copy(this.saved)
+      })
+      await this.$nextTick()
+      this.readDefaults()
+    },
     /** The built-in colors of the scheme on screen, read with the override switched off. */
     readDefaults() {
-      const el = document.getElementById('ng-theme')
-      const css = el ? el.textContent : ''
-      if (el) el.textContent = ''
-      const style = getComputedStyle(document.documentElement)
+      const preview = this.$refs.preview
+      if (!preview) return
+      const override = preview.getAttribute('style')
+      preview.removeAttribute('style')
+      const style = getComputedStyle(preview)
       this.defaults = Object.fromEntries(this.groups.flatMap((g) => g.vars).map((c) => [c.id, toHex(style.getPropertyValue(c.id).trim())]))
-      if (el) el.textContent = css
+      if (override) preview.setAttribute('style', override)
     },
-    setScheme(s) {
+    async setScheme(s) {
       this.scheme = s
-      document.documentElement.dataset.theme = s
+      await this.$nextTick()
       this.readDefaults()
-      theme.apply(this.draft, false)
     },
     set(id, value) {
       if (value) this.draft[this.scheme][id] = value
       else delete this.draft[this.scheme][id]
-      theme.apply(this.draft, false)
     },
     usePreset(p) {
       for (const s of ['dark', 'light']) ACCENT.forEach((id, i) => { this.draft[s][id] = p[s][i] })
       for (const s of ['dark', 'light']) this.draft[s]['--color-focus'] = p[s][0]
-      theme.apply(this.draft, false)
     },
-    revert() { this.draft = copy(this.saved); theme.apply(this.draft, false) },
-    reset() { this.draft = copy(); theme.apply(this.draft, false) },
+    revert() { this.draft = copy(this.saved) },
+    reset() { this.draft = copy() },
     save() {
       return this.run(async () => {
         this.saved = copy((await adminApi.saveSettings({ theme: this.draft })).data.theme)

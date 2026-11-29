@@ -197,9 +197,41 @@ class GenerationRunner
         if (! empty($music['tracks'])) {
             $this->logToBot($g, $stored[0]);
             $this->rewardReferrer($g->user);
-            if ($g->params['music']['auto_send']) {
+        }
+
+        // Only the worker that moved this generation to done can publish its result.
+        if (! ($g->params['music']['auto_send'] ?? false)) {
+            return;
+        }
+        try {
+            if (! empty($music['tracks'])) {
                 $this->sendTracks($g, $music['tracks']);
+            } elseif (($g->params['music']['operation'] ?? null) === 'cover' && isset($stored[0])) {
+                $this->sendCover($g, $stored[0]);
             }
+        } catch (Throwable $error) {
+            Log::warning('Music result was not delivered to Telegram', ['id' => $g->id, 'error' => Bot::scrub($error->getMessage())]);
+        }
+    }
+
+    private function sendCover(Generation $cover, string $path): void
+    {
+        $music = $cover->params['music'];
+        $index = $music['track'];
+        $source = Generation::where('user_id', $cover->user_id)->where('kind', 'song')
+            ->where('status', 'done')->find($music['parent_id']);
+        $track = $source?->music_result['tracks'][$index] ?? null;
+        $audioPath = $track['path'] ?? ($index === 0 && ! isset($source?->params['music']) ? $source?->result_path : null);
+        $title = Str::limit((string) ($track['title'] ?? $source?->title() ?? 'Без названия'), 90, '');
+        $disk = Storage::disk('public');
+        $chatId = $cover->user->telegram_id;
+
+        $photo = $this->bot->sendPhoto($chatId, $disk->get($path), basename($path), 'Обложка для «'.$title.'»');
+        $reply = isset($photo['message_id']) ? ['reply_parameters' => [
+            'message_id' => $photo['message_id'], 'allow_sending_without_reply' => true,
+        ]] : [];
+        if ($source && $audioPath && $disk->exists($audioPath)) {
+            $this->sendTrackFile($source, $index, $audioPath, $title, $chatId, $reply);
         }
     }
 
@@ -242,24 +274,24 @@ class GenerationRunner
         return $sent;
     }
 
-    private function sendTrackFile(Generation $generation, int $index, string $path, string $title, int $chatId): bool
+    private function sendTrackFile(Generation $generation, int $index, string $path, string $title, int $chatId, array $extra = []): bool
     {
         $disk = Storage::disk('public');
         $caption = 'Вариант '.($index + 1).' — «'.$title.'»';
         if ($disk->size($path) > 48_000_000) {
             $url = URL::temporarySignedRoute('music.download', now()->addDay(), ['generation' => $generation->id, 'track' => $index]);
 
-            return $this->bot->sendMessage($chatId, $caption."\n".$url) !== null;
+            return $this->bot->sendMessage($chatId, $caption."\n".$url, $extra) !== null;
         }
         $bytes = $disk->get($path);
         $ext = pathinfo($path, PATHINFO_EXTENSION);
         $safeTitle = trim((string) preg_replace('#[\\\/:*?"<>|\p{C}]#u', ' ', $title), " .");
         $filename = 'Вариант '.($index + 1).' — '.($safeTitle ?: 'Без названия').'.'.$ext;
-        if (in_array($ext, ['mp3', 'm4a'], true) && $this->bot->sendAudio($chatId, $bytes, $filename, $caption, $title) !== null) {
+        if (in_array($ext, ['mp3', 'm4a'], true) && $this->bot->sendAudio($chatId, $bytes, $filename, $caption, $title, $extra) !== null) {
             return true;
         }
 
-        return $this->bot->sendDocument($chatId, $bytes, $filename, $caption) !== null;
+        return $this->bot->sendDocument($chatId, $bytes, $filename, $caption, $extra) !== null;
     }
 
     public function fail(Generation $g, Throwable $e): void
@@ -278,11 +310,9 @@ class GenerationRunner
         ]);
 
         $error = match (true) {
-            $g->kind === 'song' && ProviderJournal::isCopyright($e->getMessage()) => 'copyright',
+            $g->kind === 'song' => MusicFailure::reason($e),
             $filtered => 'content_filtered',
             $unavailable => 'unavailable',
-            $g->kind === 'song' && preg_match('/time.?out|timed out|no result in time/i', $e->getMessage()) => 'timeout',
-            $g->kind === 'song' && $e instanceof \Illuminate\Http\Client\ConnectionException => 'connection',
             default => 'failed',
         };
         $refundReason = match ($error) {
@@ -291,7 +321,7 @@ class GenerationRunner
             'unavailable' => 'Генерация пока недоступна',
             'timeout' => 'Истекло время ожидания',
             'connection' => 'Ошибка связи с провайдером',
-            default => 'Модель перегружена',
+            default => $g->kind === 'song' ? 'Не удалось завершить музыкальную задачу' : 'Модель перегружена',
         };
         $refunded = DB::transaction(function () use ($g, $error, $refundReason) {
             $locked = Generation::query()->whereKey($g->id)->lockForUpdate()->first();

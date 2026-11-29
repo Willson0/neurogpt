@@ -13,10 +13,12 @@ class MusicStudio
 {
     public const MODELS = ['suno-v6' => 'V6', 'suno-v6-mini' => 'V6_MINI', 'suno-v6-wild' => 'V6_WILD'];
 
+    private const AUDIO_TYPES = 'audio/mpeg,audio/mp4,audio/x-m4a,audio/m4a,video/mp4,audio/aac,audio/x-wav,audio/wav,audio/ogg,audio/flac,audio/x-flac,audio/webm,video/webm';
+
     public const REFERENCES = [
         'image_urls' => [5, 'image/jpeg,image/png,image/webp,image/bmp,image/x-ms-bmp'],
         'video_urls' => [1, 'video/mp4,video/quicktime,video/webm'],
-        'audio_urls' => [10, 'audio/mpeg,audio/mp4,audio/aac,audio/x-wav,audio/wav,audio/ogg,audio/flac,audio/x-flac,audio/webm,video/webm'],
+        'audio_urls' => [10, self::AUDIO_TYPES],
     ];
 
     public const OPERATIONS = [
@@ -71,7 +73,7 @@ class MusicStudio
             'mashup_files' => ['required_if:operation,mashup', 'array', 'size:2'],
             'mashup_files.*' => ['required', 'file', 'max:20480', 'mimetypes:'.self::REFERENCES['audio_urls'][1]],
             'auto_send' => ['boolean'],
-            'file' => ['nullable', 'file', 'max:20480', 'mimetypes:audio/mpeg,audio/mp4,audio/aac,audio/x-wav,audio/wav,audio/ogg,audio/flac,audio/x-flac,audio/webm,video/webm'],
+            'file' => ['nullable', 'file', 'max:20480', 'mimetypes:'.self::AUDIO_TYPES],
         ];
         foreach (self::REFERENCES as $key => [$limit, $mime]) {
             $rules['references.'.$key] = ['nullable', 'array', 'max:'.$limit];
@@ -79,7 +81,27 @@ class MusicStudio
             $rules['references.'.$key.'.*'] = ['required', 'file', 'max:'.$max, 'mimetypes:'.$mime];
         }
 
-        $data = array_filter($request->validate($rules), fn ($value) => $value !== null && $value !== '');
+        $messages = [
+            'file.mimetypes' => 'Не удалось распознать аудио. Выберите MP3, WAV, M4A, AAC, OGG, FLAC или WebM.',
+            'file.max' => 'Размер аудио должен быть не больше 20 МБ.',
+            'mashup_files.*.mimetypes' => 'Одна из дорожек в неподдерживаемом аудиоформате.',
+            'references.*.*.mimetypes' => 'Один из референсов в неподдерживаемом формате.',
+            'end.gt' => 'Конец фрагмента должен быть позже начала.',
+            'duration.between' => 'Укажите длительность от :min до :max секунд.',
+            '*.decimal' => 'Проверьте число в поле «:attribute». Допустимо до двух знаков после запятой.',
+        ];
+        foreach (['prompt', 'title', 'style', 'lyrics', 'description', 'negative_tags'] as $field) {
+            $messages[$field.'.max'] = 'Поле «:attribute» должно содержать не больше :max символов.';
+        }
+        foreach (['style_weight', 'weirdness_constraint', 'audio_weight', 'variety'] as $field) {
+            $messages[$field.'.between'] = 'Поле «:attribute» должно быть от :min до :max.';
+        }
+        $data = array_filter($request->validate($rules, $messages, [
+            'prompt' => 'описание', 'title' => 'название', 'style' => 'стиль', 'lyrics' => 'текст песни',
+            'description' => 'дополнительное описание', 'negative_tags' => 'исключения',
+            'start' => 'начало фрагмента', 'end' => 'конец фрагмента', 'style_weight' => 'строгость стиля',
+            'weirdness_constraint' => 'необычность', 'audio_weight' => 'влияние аудио', 'variety' => 'вариативность',
+        ]), fn ($value) => $value !== null && $value !== '');
         $user = $request->user();
         $file = $request->file('file');
         $model = $data['model'] ?? 'suno-v6';
@@ -308,7 +330,9 @@ class MusicStudio
                 'upload_fields' => array_keys($uploads),
                 'profile_id' => $data['profile_id'] ?? null,
                 'previous_phrase' => $previousPhrase,
-                'auto_send' => $request->boolean('auto_send'),
+                'auto_send' => $request->boolean('auto_send', ! in_array($operation, [
+                    'lyrics', 'persona', 'boost_style', 'voice_phrase', 'voice_retry', 'voice_create',
+                ], true)),
             ],
         ];
     }

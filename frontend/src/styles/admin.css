@@ -3,6 +3,11 @@
 .app { overflow: clip; }
 .view.adm { grid-template-areas: "header" "sidebar" "content"; grid-template-columns: minmax(0, 1fr); gap: var(--space-md); max-width: 1180px; width: 100%; margin-inline: auto; }
 .adm-head { grid-area: header; display: flex; align-items: center; gap: var(--space-xs); min-height: 44px; }
+.adm-scheme { min-height: 40px; max-width: 100%; padding-inline: var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-surface-2); color: var(--color-ink); font: inherit; font-size: var(--text-cap); }
+@media (max-width: 360px) {
+  .adm-head:has(.adm-scheme):has(.adm-logout) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+  .adm-head:has(.adm-logout) .adm-scheme { grid-row: 2; grid-column: 2 / -1; justify-self: start; }
+}
 .adm-head h2 { font-size: var(--text-h); flex: 1; }
 .adm-back { border: 0; width: 40px; height: 40px; border-radius: var(--radius-pill); display: grid; place-items: center; }
 .adm-sidebar { grid-area: sidebar; display: grid; gap: var(--space-xs); min-width: 0; }
@@ -79,7 +84,7 @@
 .adm-color.set { box-shadow: inset 0 0 0 1px var(--color-accent); }
 .adm-swatch { border: 0; border-radius: var(--radius-ctl); padding: var(--space-xs) var(--space-sm); display: inline-flex; gap: var(--space-xs); align-items: center; background: var(--color-surface-2); font-size: var(--text-cap); font-weight: 600; }
 .adm-swatch i { width: 16px; height: 16px; border-radius: 50%; display: block; margin-left: -6px; box-shadow: 0 0 0 2px var(--color-surface-2); } .adm-swatch i:first-child { margin-left: 0; }
-.adm-preview { border-radius: var(--radius-card); padding: var(--space-md); display: grid; gap: var(--space-sm); background: var(--color-paper); position: relative; overflow: hidden; box-shadow: inset 0 0 0 1px var(--color-rule); }
+.adm-preview { color: var(--color-ink); border-radius: var(--radius-card); padding: var(--space-md); display: grid; gap: var(--space-sm); background: var(--color-paper); position: relative; overflow: hidden; box-shadow: inset 0 0 0 1px var(--color-rule); }
 .adm-preview::before { content: ""; position: absolute; inset: 0 0 40% 0; background: radial-gradient(60% 90% at 20% 0%, var(--plasma-1), transparent), radial-gradient(60% 90% at 60% 0%, var(--plasma-2), transparent), radial-gradient(50% 80% at 95% 0%, var(--plasma-3), transparent); opacity: 0.5; filter: blur(22px); }
 .adm-preview > * { position: relative; }
 .adm-preview .chip, .adm-preview .pill-btn { display: inline-flex; align-items: center; }

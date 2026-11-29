@@ -175,6 +175,7 @@ class BotSync
                 $created['models']++;
             }
 
+            $videoNames = BotModel::where('type', 'video')->pluck('name')->all();
             $linkedSets = Photoset::whereNotNull('prompt_id')->get()->keyBy('prompt_id');
             foreach (BotPrompt::orderBy('position')->orderBy('id')->get() as $p) {
                 if (in_array("bot:prompt:{$p->id}", $deleted, true)) {
@@ -182,13 +183,19 @@ class BotSync
                 }
                 $local = ['name' => $p->name, 'prompt' => $p->prompt, 'is_trending' => (bool) $p->trend, 'sort' => (int) ($p->position ?? 0)];
                 if ($row = $linkedSets->get($p->id)) {
+                    if ($row->edited_at === null && in_array($p->model, $videoNames, true)) {
+                        $local['kind'] = 'video';
+                    }
                     $row->setRawAttributes(array_merge($row->getAttributes(), $local));
                     $row->saveQuietly();
 
                     continue;
                 }
                 $row = new Photoset(['seed' => ($p->id * 37) % 100, 'palette' => $p->id % 5, 'is_active' => true]);
-                $row->forceFill(['prompt_id' => $p->id] + $local)->save();
+                $row->forceFill([
+                    'prompt_id' => $p->id,
+                    'kind' => in_array($p->model, $videoNames, true) ? 'video' : 'image',
+                ] + $local)->save();
                 $created['photosets']++;
             }
         });

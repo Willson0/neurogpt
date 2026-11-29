@@ -34,14 +34,18 @@ class GenerationService
     public function create(User $user, array $data, ?UploadedFile $file = null, bool $free = false): array
     {
         $kind = $data['kind'];
-        $photoset = ! empty($data['photoset_id']) ? Photoset::active()->findOrFail($data['photoset_id']) : null;
+        $photoset = null;
+        if (! empty($data['photoset_id'])) {
+            $sets = $free ? Photoset::withoutDemos() : Photoset::active();
+            $photoset = $sets->findOrFail($data['photoset_id']);
+        }
         if ($photoset && $photoset->kind !== $kind) {
             throw ValidationException::withMessages(['kind' => 'Тип генерации должен совпадать с типом пресета']);
         }
         $tool = $kind === 'tool' ? $data['tool'] : null;
         $toolCfg = $tool ? config("neurogpt.tools.$tool") : null;
 
-        $model = $this->model($user, $kind, $tool, $data['model'] ?? null);
+        $model = $this->model($user, $kind, $tool, $data['model'] ?? null, preferBotModel: ! $free);
         if (! $free && ! $user->canUse($model)) {
             throw new ModelLocked($model->min_plan);
         }
@@ -117,7 +121,7 @@ class GenerationService
         return $created;
     }
 
-    private function model(User $user, string $kind, ?string $tool, ?string $slug): AiModel
+    private function model(User $user, string $kind, ?string $tool, ?string $slug, bool $preferBotModel): AiModel
     {
         if ($kind === 'tool') {
             return AiModel::active()->where('kind', 'tool')->where('slug', $tool)->firstOrFail();
@@ -125,7 +129,7 @@ class GenerationService
 
         $list = AiModel::active()->where('kind', $kind)->get();
 
-        if (! $slug || $slug === 'auto') {
+        if ($preferBotModel && (! $slug || $slug === 'auto')) {
             $preferred = match ($kind) {
                 'image' => $user->photo_model_id,
                 'video' => $user->video_model_id,
@@ -142,7 +146,7 @@ class GenerationService
         }
 
         // Fall back to the web catalog when the bot's choice has no active web mapping.
-        return $found ?? $list->firstOrFail();
+        return $found ?? $list->first() ?? throw ValidationException::withMessages(['model' => 'Нет доступных моделей для этого типа генерации']);
     }
 
     /** Only values the chosen model really supports end up in params. */

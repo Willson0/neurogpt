@@ -84,7 +84,7 @@
       <div class="sec-head"><h2>В тренде</h2></div>
       <div v-drag-scroll class="trends">
         <button v-for="p in app.trends" :key="p.id" type="button" class="trend" @click="useTrend(p)">
-          <ArtCanvas :src="p.cover_url" :seed="100 + p.id * 17" :palette="p.palette" :w="136" :h="176" />
+          <img :src="p.cover_url" alt="" loading="lazy">
           <span><b>{{ p.name }}</b>{{ p.trend_hint }}</span>
         </button>
       </div>
@@ -115,7 +115,6 @@ import { tg } from '../services/telegram'
 import BalanceButton from '../components/BalanceButton.vue'
 import LensBar from '../components/LensBar.vue'
 import Sticker from '../components/Sticker.vue'
-import ArtCanvas from '../components/ArtCanvas.vue'
 import NewsDeck from '../components/NewsDeck.vue'
 import MusicStudio from '../components/MusicStudio.vue'
 
@@ -126,7 +125,7 @@ const ago = (iso) => {
 
 export default {
   name: 'HomeView',
-  components: { BalanceButton, LensBar, Sticker, ArtCanvas, NewsDeck, MusicStudio },
+  components: { BalanceButton, LensBar, Sticker, NewsDeck, MusicStudio },
   data: () => ({
     modes: [
       { id: 'image', label: 'Фото' }, { id: 'video', label: 'Видео' }, { id: 'song', label: 'Песня' }, { id: 'tools', label: 'Ещё' },

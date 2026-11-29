@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Bot\BotPrompt;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
@@ -14,7 +15,16 @@ use Illuminate\Support\Str;
  */
 class Photoset extends Model
 {
+    private const DEMO_SETS = [
+        'Аниме-аватар' => 3, 'Деловой портрет' => 41, '3D-мультгерой' => 52,
+        'Новогодняя открытка' => 9, 'Неон-портрет' => 27, 'Киберпанк' => 63,
+        'Королевский портрет' => 74, 'Ретро-плёнка 90-х' => 85, 'Космонавт' => 96,
+        'Акварельный питомец' => 33,
+    ];
+
     protected $table = 'wa_photosets';
+
+    protected $attributes = ['kind' => 'image'];
 
     protected $fillable = [
         'prompt_id', 'kind', 'name', 'description', 'prompt', 'cover_url', 'seed', 'palette', 'is_trending',
@@ -46,6 +56,11 @@ class Photoset extends Model
     private function linked(): ?BotPrompt
     {
         return $this->prompt_id ? $this->getRelationValue('botPrompt') : null;
+    }
+
+    public function getKindAttribute(?string $value): string
+    {
+        return $value === 'video' ? 'video' : 'image';
     }
 
     public function getNameAttribute($value): ?string
@@ -111,8 +126,21 @@ class Photoset extends Model
         return $example && preg_match('#^https://#', $example) ? $example : null;
     }
 
-    public function scopeActive($q)
+    /** Keep legacy demos available to historical generations, but out of the catalog. */
+    public function scopeWithoutDemos(Builder $query): Builder
     {
-        return $q->where('is_active', true)->orderBy('sort');
+        return $query->whereNot(function (Builder $demo) {
+            $demo->whereNull('prompt_id')->whereNull('edited_at')->whereNull('cover_url')
+                ->where(function (Builder $matches) {
+                    foreach (self::DEMO_SETS as $name => $seed) {
+                        $matches->orWhere(fn (Builder $set) => $set->where(['name' => $name, 'seed' => $seed]));
+                    }
+                });
+        });
+    }
+
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->withoutDemos()->where('is_active', true)->orderBy('sort');
     }
 }

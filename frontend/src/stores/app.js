@@ -142,7 +142,7 @@ export const useApp = defineStore('app', {
     },
     pack: (s) => s.packs[s.packIndex] || { tokens: 0, price: 0 },
     isLocked: (s) => (m) => (m.is_sub ?? Boolean(m.min_plan && m.min_plan !== 'free')) && (!s.user?.plan || s.user.plan === 'free'),
-    trends: (s) => s.photosets.filter((p) => p.trending && p.kind !== 'video'),
+    trends: (s) => s.photosets.filter((p) => p.trending && p.kind !== 'video' && p.cover_url),
   },
 
   actions: {
@@ -324,6 +324,14 @@ export const useApp = defineStore('app', {
       if (this.balance < cost) { tg.haptic('warning'); return this.openSheet('need', { lack: cost - this.balance }) }
       if (this.busy) return
       this.busy = true
+      let submission = null
+      if (photoset) {
+        this.stopPolling()
+        const ar = FORMATS.find((f) => f.ratio === (extra.format || model.formats?.[0]))?.ar ?? 1
+        this.showGeneration({ ids: [], items: [{ id: 'upload', status: 'submitting', kind }], pending: true,
+          done: false, failed: false, cost, startedAt: Date.now(), kind, ar, photoset: true })
+        submission = this.gen
+      }
       try {
         const body = photoset
           ? { kind, model: model.id, photoset_id: photoset.id, prompt: extra.prompt || '', duration: extra.duration, format: extra.format }
@@ -334,27 +342,47 @@ export const useApp = defineStore('app', {
             style: kind === 'image' && this.style !== 'any' ? this.style : undefined,
             negative: this.negative.trim() || undefined,
           }
-        const file = extra.file || (kind === 'image' || kind === 'video' ? this.refFile : null)
+        const file = photoset ? extra.file : ['image', 'video'].includes(kind) ? this.refFile : null
         const r = await api.createGeneration(body, file)
-        this.refFile = null
-        this.beginGeneration(r, kind, { photoset: !!photoset })
+        if (submission) {
+          this.setUser(r.user)
+          if (this.gen !== submission) return
+          Object.assign(submission, { pending: false, ids: r.data.map((g) => g.id), items: r.data,
+            cost: r.data.reduce((sum, g) => sum + g.cost, 0) })
+          tg.haptic('medium')
+          this.pollGeneration()
+        } else {
+          this.refFile = null
+          this.beginGeneration(r, kind)
+        }
       } catch (e) {
+        if (submission && this.gen === submission) {
+          if (this.current === 'create') {
+            this.back()
+            this.openSheet('psetUpload', { id: photoset.id, draft: extra.draft })
+          }
+          this.stopPolling()
+          this.gen = null
+        }
         this.handleActionError(e)
       } finally {
         this.busy = false
       }
     },
-    beginGeneration(r, kind, extra = {}) {
+    beginGeneration(r, kind) {
       this.setUser(r.user)
       tg.haptic('medium')
-      this.gen = {
+      this.showGeneration({
         ids: r.data.map((g) => g.id), items: r.data, done: false, failed: false, filtered: false,
-        cost: r.data.reduce((a, g) => a + g.cost, 0), startedAt: Date.now(), kind, ar: kind === 'song' ? 1.6 : this.format.ar, photoset: false, ...extra,
-      }
-      this.stack = this.current === 'create' ? this.stack : [...this.stack, 'create']
+        cost: r.data.reduce((a, g) => a + g.cost, 0), startedAt: Date.now(), kind, ar: kind === 'song' ? 1.6 : this.format.ar, photoset: false,
+      })
+      this.pollGeneration()
+    },
+    showGeneration(gen) {
+      this.gen = gen
+      if (this.current !== 'create') this.stack = [...this.stack, 'create']
       this.transition = 'in-push'
       this.plasma.target = 1.25; this.plasma.speed = 2.2
-      this.pollGeneration()
     },
     openResult(g) {
       if (g.kind === 'song' && !this.songsOff) {
@@ -389,7 +417,7 @@ export const useApp = defineStore('app', {
       this.stopPolling()
       const tick = async () => {
         const gen = this.gen
-        if (!gen || gen.done) return
+        if (!gen || gen.pending || gen.done) return
         try {
           const rs = await Promise.all(gen.ids.map((id) => api.generation(id)))
           if (this.gen !== gen) return
@@ -400,6 +428,7 @@ export const useApp = defineStore('app', {
           if (e instanceof ApiError && e.status === 401) return
         }
         // video takes minutes: no need to ask every second
+        if (this.gen !== gen) return
         this._poll = setTimeout(tick, gen.kind === 'video' || Date.now() - gen.startedAt > 60_000 ? 4000 : 1800)
       }
       this._poll = setTimeout(tick, 1200)
@@ -417,7 +446,7 @@ export const useApp = defineStore('app', {
       gen.filtered = gen.items.some((g) => g.error === 'content_filtered')
       if (gen.failed) {
         tg.haptic('error')
-        if (gen.filtered) { this.back(); this.openSheet('filter') }
+        if (gen.filtered && this.current === 'create') { this.back(); this.openSheet('filter') }
         else if (gen.items.some((g) => g.error === 'unavailable')) this.toast('Модель сейчас недоступна, токены вернулись', 'cry')
         else this.toast('Не получилось, токены вернулись', 'cry')
       } else {
@@ -431,7 +460,7 @@ export const useApp = defineStore('app', {
     },
     async cancelGeneration() {
       const gen = this.gen
-      if (!gen || gen.done) return
+      if (!gen || gen.pending || gen.done) return
       let cancelled = 0
       for (const id of gen.ids) {
         try { const r = await api.cancelGeneration(id); if (r.cancelled) cancelled++; this.setUser(r.user) } catch { /* ignore */ }

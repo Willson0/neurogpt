@@ -36,26 +36,28 @@ class SetsAndAnalyticsTest extends TestCase
             ->assertCreated()->assertJsonPath('data.kind', 'video')->json('data.id');
         $this->admin()->postJson('/api/admin/photosets', ['kind' => 'gif', 'name' => 'x', 'prompt' => 'y'])->assertStatus(422);
         // without kind a set stays a photo set, as before
-        $photo = $this->admin()->postJson('/api/admin/photosets', ['name' => 'Портрет', 'prompt' => 'Portrait.'])->assertCreated()->assertJsonPath('data.kind', 'photo')->json('data.id');
+        $photo = $this->admin()->postJson('/api/admin/photosets', ['name' => 'Портрет', 'prompt' => 'Portrait.'])->assertCreated()->assertJsonPath('data.kind', 'image')->json('data.id');
 
-        $kinds = collect($this->admin()->getJson('/api/admin/photosets?kind=video')->assertOk()->json('data'))->pluck('kind')->unique()->all();
-        $this->assertSame(['video'], $kinds);
+        $kinds = collect($this->admin()->getJson('/api/admin/photosets')->assertOk()->json('data'))->pluck('kind')->sort()->values()->all();
+        $this->assertSame(['image', 'video'], $kinds);
 
         $boot = collect($this->as(5)->getJson('/api/bootstrap')->assertOk()->json('photosets'));
         $this->assertSame('video', $boot->firstWhere('id', $id)['kind']);
-        $this->assertSame('photo', $boot->firstWhere('id', $photo)['kind']);
+        $this->assertSame('image', $boot->firstWhere('id', $photo)['kind']);
 
-        // a video set runs as a video, the photo is optional (it becomes the first frame)
+        // The user's photo becomes the first frame of a video set.
         $this->user(5, 1000);
         $video = AiModel::active()->where('kind', 'video')->orderBy('sort')->firstOrFail();
-        $g = $this->as(5)->postJson('/api/generations', ['kind' => 'video', 'photoset_id' => $id, 'model' => $video->slug])->assertCreated()->json('data.0');
+        $file = fn () => UploadedFile::fake()->image('me.jpg', 300, 300);
+        $g = $this->as(5)->post('/api/generations', ['kind' => 'video', 'photoset_id' => $id, 'model' => $video->slug, 'file' => $file()])->assertCreated()->json('data.0');
         $this->assertSame('video', $g['kind']);
         $row = Generation::findOrFail($g['id']);
         $this->assertSame($id, $row->photoset_id);
         $this->assertSame('Видеосет «Полёт»', $row->title());
         $this->assertSame((int) ceil($video->price * ($video->durations()[$row->params['duration']] ?? 1)), $row->cost);
 
-        $this->as(5)->postJson('/api/generations', ['kind' => 'image', 'photoset_id' => $id])->assertStatus(422)->assertJsonPath('errors.kind.0', 'Видеосет создаёт видео');
+        $this->as(5)->post('/api/generations', ['kind' => 'image', 'photoset_id' => $id, 'file' => $file()])
+            ->assertUnprocessable()->assertJsonValidationErrors('kind');
         $this->as(5)->postJson('/api/generations', ['kind' => 'video', 'photoset_id' => $photo])->assertStatus(422);
         // a photo set still needs the user's photo
         $this->as(5)->postJson('/api/generations', ['kind' => 'image', 'photoset_id' => $photo])->assertStatus(422)->assertJsonPath('errors.file.0', 'Сначала выберите фото');
@@ -63,13 +65,17 @@ class SetsAndAnalyticsTest extends TestCase
 
         // the admin example of a video set is a free video
         $this->user(self::ADMIN, 0);
-        $this->admin()->postJson("/api/admin/photosets/$id/example")->assertCreated()->assertJsonPath('data.kind', 'video')->assertJsonPath('data.cost', 0);
+        $this->admin()->postJson("/api/admin/photosets/$id/example", ['model' => 'detail'])
+            ->assertUnprocessable()->assertJsonValidationErrors('model');
+        $example = $this->admin()->postJson("/api/admin/photosets/$id/example", ['model' => $video->slug])
+            ->assertCreated()->assertJsonPath('data.kind', 'video')->assertJsonPath('data.cost', 0)->json('data.id');
+        $this->assertSame($video->id, Generation::findOrFail($example)->ai_model_id);
     }
 
     public function test_video_cover_can_be_uploaded(): void
     {
-        $file = UploadedFile::fake()->createWithContent('clip.mp4', "\x00\x00\x00\x20ftypisom\x00\x00\x02\x00isomiso2avc1mp41".str_repeat("\x00", 200));
-        $url = $this->admin()->post('/api/admin/upload', ['file' => $file], ['Accept' => 'application/json'])->assertCreated()->json('url');
+        $file = UploadedFile::fake()->create('clip.mp4', 1, 'video/mp4');
+        $url = $this->admin()->post('/api/admin/upload', ['file' => $file, 'kind' => 'video'], ['Accept' => 'application/json'])->assertCreated()->json('url');
         $this->assertStringEndsWith('.mp4', $url);
     }
 
@@ -81,7 +87,7 @@ class SetsAndAnalyticsTest extends TestCase
         app(BotSync::class)->pullCatalog();
 
         $this->assertSame('video', Photoset::where('prompt_id', $p->id)->value('kind'));
-        $this->assertSame('photo', Photoset::where('prompt_id', $q->id)->value('kind'));
+        $this->assertSame('image', Photoset::where('prompt_id', $q->id)->value('kind'));
     }
 
     public function test_button_presses_are_stored_and_counted(): void

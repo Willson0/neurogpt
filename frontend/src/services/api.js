@@ -128,7 +128,7 @@ export const adminApi = {
   upload: (file, kind = 'image') => { const form = new FormData(); form.append('file', file); form.append('kind', kind); return request('POST', '/admin/upload', { form }) },
   updatePromo: (type, id, body) => request('PATCH', '/admin/promos/' + type + '/' + id, { json: body }),
   input: (id) => blobUrl(`/admin/generations/${id}/input`),
-  example: (photosetId, file) => { const form = new FormData(); if (file) form.append('file', file); return request('POST', `/admin/photosets/${photosetId}/example`, { form }) },
+  example: (photosetId, model, file) => { const form = new FormData(); form.append('model', model); if (file) form.append('file', file); return request('POST', `/admin/photosets/${photosetId}/example`, { form }) },
   useExample: (photosetId, generationId) => request('POST', `/admin/photosets/${photosetId}/cover`, { json: { generation_id: generationId } }),
   yookassa: () => request('GET', '/admin/yookassa'),
   saveYookassa: (body) => request('PUT', '/admin/yookassa', { json: body }),

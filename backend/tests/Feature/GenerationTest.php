@@ -153,7 +153,7 @@ class GenerationTest extends TestCase
         $this->assertStringNotContainsString('{input}', $p);
         $this->assertStringNotContainsString('Additional wish', $p);
 
-        $set = Photoset::where('name', 'Аниме-аватар')->first();
+        $set = Photoset::create(['name' => 'Портрет', 'prompt' => 'Keep the face fully recognizable.']);
         $p = $builder->for($make(['kind' => 'image', 'photoset_id' => $set->id, 'prompt' => 'в очках']));
         $this->assertStringContainsString('Keep the face fully recognizable', $p);
         $this->assertStringContainsString('в очках', $p);

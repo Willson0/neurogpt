@@ -22,6 +22,7 @@ export default {
     isSong() { return /\.(mp3|wav|ogg|m4a|aac|flac)(\?|$)/i.test(this.item.result_url || '') || this.item.kind === 'song' },
     isVideo() { return /\.(mp4|mov|webm)(\?|$)/i.test(this.item.result_url || '') },
     label() {
+      if (this.item.status === 'submitting') return 'Загружаем фото'
       if (this.item.status === 'queued') return 'В очереди'
       const s = Math.max(1, Math.round((this.now - this.t0) / 1000))
       return `Генерируем, ${s} с`

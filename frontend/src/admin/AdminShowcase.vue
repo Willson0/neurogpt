@@ -1,16 +1,18 @@
 <template>
   <section class="adm-sec">
     <div class="adm-bar">
-      <div class="filters grow"><button v-for="(n, k) in tabs" :key="k" type="button" class="chip" :aria-pressed="String(tab === k)" @click="tab = k; cancel()">{{ n }}</button></div>
-      <button type="button" class="adm-btn sm" @click="add">{{ tab === 'photosets' ? 'Добавить пресет' : 'Добавить карточку' }}</button>
+      <div class="filters grow"><button v-for="(n, k) in tabs" :key="k" type="button" class="chip" :aria-pressed="String(tab === k)" @click="cancel(); tab = k">{{ n }}</button></div>
+      <button type="button" class="adm-btn sm" :disabled="loading || failed || busy" @click="add">{{ tab === 'photosets' ? 'Добавить пресет' : 'Добавить карточку' }}</button>
     </div>
     <p class="adm-note">{{ tab === 'photosets' ? 'Готовые идеи для фото пользователя. Промпт уходит модели вместе с фотографией. Картинка-пример показывает людям, что получится.' : 'Карточки новостей на главном экране.' }}</p>
     <div v-if="tab === 'photosets' && missing.length && !loading" class="adm-card glass">
       <div class="adm-bar">
         <p class="grow" style="font-size:var(--text-2)">{{ bulk.on ? `Создаём примеры: ${bulk.done} из ${bulk.total}` : `Без картинки-примера: ${missing.length}` }}</p>
-        <button v-if="!bulk.on" type="button" class="adm-btn sm" :disabled="!!gen.id" @click="generateAll">Сгенерировать для всех</button>
-        <button v-else type="button" class="adm-btn soft sm" @click="bulk.stop = true">Остановить</button>
+        <button v-if="!bulk.on" type="button" class="adm-btn sm" :disabled="!!gen.id || busy" @click="pickExample(null)">Сгенерировать для всех</button>
+        <button v-else type="button" class="adm-btn soft sm" :disabled="bulk.stop" @click="bulk.stop = true">Остановить</button>
       </div>
+      <AdminExamplePicker v-if="picker && !picker.id" v-model="picker.model" :models="exampleModels" :loading="modelsLoading"
+                          @generate="launchExample" @cancel="picker = null" />
     </div>
     <div v-if="loading" class="spinner-row">Загружаем…</div>
     <div v-else-if="failed" class="empty pad"><h3>Не получилось загрузить</h3><button type="button" class="pill-btn" @click="load">Повторить</button></div>
@@ -19,7 +21,7 @@
         <button type="button" class="row" :aria-expanded="String(edit === it)" @click="toggle(it)">
           <video v-if="videoExample(it)" class="adm-thumb" :src="it.cover_url" muted playsinline preload="metadata" />
           <img v-else-if="tab === 'photosets' && it.cover_url" class="adm-thumb" :src="it.cover_url" alt="">
-          <span v-else class="sq"><svg class="ic-s" aria-hidden="true"><use :href="tab === 'photosets' ? '#i-image' : '#i-story'" /></svg></span>
+          <span v-else-if="tab === 'news'" class="sq"><svg class="ic-s" aria-hidden="true"><use href="#i-story" /></svg></span>
           <span class="t"><b>{{ it.name || it.title || 'Новая запись' }}</b><span>{{ tab === 'photosets' ? it.description : it.subtitle }}</span></span>
           <span class="end"><span v-if="!it.is_active" class="adm-pill bad">выкл</span><span v-if="it.is_trending" class="adm-pill hot">тренд</span></span>
         </button>
@@ -28,29 +30,29 @@
             <label class="adm-f">Тип<select v-model="f.kind" :disabled="!!it.id"><option value="image">Фотосет</option><option value="video">Видеосет</option></select></label>
             <label class="adm-f">Название<input v-model.trim="f.name" required maxlength="120"></label>
             <label class="adm-f">Порядок<input v-model.number="f.sort" type="number" min="0"></label>
-            <label class="adm-f">Цвета обложки без картинки<select v-model.number="f.palette"><option v-for="n in 5" :key="n" :value="n - 1">Палитра {{ n }}</option></select></label>
-            <label class="adm-f">Узор обложки (число)<input v-model.number="f.seed" type="number" min="0" max="100000"></label>
             <label class="adm-f full">Описание для пользователя<textarea v-model.trim="f.description" maxlength="1000" rows="2" /></label>
             <label class="adm-f full">Промпт для модели<textarea v-model.trim="f.prompt" required maxlength="6000" rows="6" /></label>
-            <div class="adm-f full">{{ f.kind === "video" ? "Видео-пример или обложка" : "Картинка-пример" }}
+            <div class="adm-f full">
+              {{ f.kind === 'video' ? 'Видео-пример или обложка' : 'Картинка-пример' }}
               <div class="adm-cover">
-                <div class="adm-cover-img">
-                  <video v-if="videoExample(f)" :src="f.cover_url" controls playsinline preload="metadata" style="width:100%" />
-                  <img v-else-if="f.cover_url" :src="f.cover_url" alt="Текущий пример">
-                  <span v-else>Пока заглушка</span>
-                  <span v-if="gen.id === it.id" class="adm-cover-busy">Генерируем…</span>
+                <div v-if="f.cover_url" class="adm-cover-img">
+                  <video v-if="videoExample(f)" :src="f.cover_url" controls playsinline preload="metadata" />
+                  <img v-else :src="f.cover_url" alt="Текущий пример">
                 </div>
                 <div class="adm-cover-side">
+                  <p v-if="isGenerating(it)" class="adm-note" role="status">Генерируем пример…</p>
                   <template v-if="it.id">
-                    <button type="button" class="adm-btn sm" :disabled="!!gen.id" @click="generate(it)">{{ f.cover_url ? 'Сгенерировать другой' : 'Сгенерировать пример' }}</button>
-                    <label :class="['adm-btn', 'soft', 'sm', gen.id ? 'off' : '']" style="display:inline-flex;align-items:center;cursor:pointer">Сгенерировать по фото<input type="file" accept="image/jpeg,image/png,image/webp" class="visually-hidden" :disabled="!!gen.id" @change="generateFrom(it, $event)"></label>
+                    <button type="button" class="adm-btn sm" :disabled="!!gen.id || bulk.on || busy" @click="pickExample(it)">{{ f.cover_url ? 'Сгенерировать другой' : 'Сгенерировать пример' }}</button>
+                    <button type="button" class="adm-btn soft sm" :disabled="!!gen.id || bulk.on || busy" @click="pickExample(it, true)">Сгенерировать по фото</button>
                   </template>
-                  <label class="adm-btn soft sm" style="display:inline-flex;align-items:center;cursor:pointer">Загрузить пример<input type="file" :accept="f.kind === 'video' ? 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime' : 'image/jpeg,image/png,image/webp'" class="visually-hidden" @change="upload"></label>
-                  <button v-if="f.cover_url" type="button" class="adm-btn danger sm" @click="f.cover_url = ''">Убрать</button>
-                  <span class="adm-note">{{ it.id ? 'Пример создаётся вашей моделью по промпту этого фотосета, бесплатно для администратора. Обычно это до минуты. Сначала сохраните промпт, если меняли его.' : 'Сохраните фотосет, и здесь появится кнопка генерации примера.' }}</span>
+                  <label class="adm-btn soft sm adm-file-btn" :class="{ off: isGenerating(it) || busy }">Загрузить пример<input type="file" :disabled="isGenerating(it) || busy" :accept="f.kind === 'video' ? 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime' : 'image/jpeg,image/png,image/webp'" class="visually-hidden" @change="upload"></label>
+                  <button v-if="f.cover_url" type="button" class="adm-btn danger sm" :disabled="isGenerating(it) || busy" @click="f.cover_url = ''">Убрать</button>
+                  <p class="adm-note">{{ it.id ? 'Пример создаётся по сохранённому промпту без списания токенов.' : 'Сохраните пресет, чтобы сгенерировать пример.' }}</p>
                 </div>
               </div>
-              <input v-model.trim="f.cover_url" class="adm-in" placeholder="Или ссылка https://…" maxlength="255" aria-label="Ссылка на картинку">
+              <AdminExamplePicker v-if="picker && picker.id === it.id && it.id" v-model="picker.model" :models="exampleModels" :loading="modelsLoading"
+                                  :key="String(picker.withPhoto)" :with-photo="picker.withPhoto" @generate="launchExample" @cancel="picker = null" />
+              <input v-model.trim="f.cover_url" class="adm-in" :disabled="isGenerating(it)" placeholder="Или ссылка https://…" maxlength="255" aria-label="Ссылка на пример">
             </div>
             <label class="adm-check"><input v-model="f.is_active" type="checkbox">Показывать в приложении</label>
             <label class="adm-check"><input v-model="f.is_trending" type="checkbox">В блоке «Тренды»</label>
@@ -67,9 +69,9 @@
             <label class="adm-check"><input v-model="f.is_active" type="checkbox">Показывать в приложении</label>
           </div>
           <div class="adm-actions">
-            <button type="submit" class="adm-btn" :disabled="busy">Сохранить</button>
+            <button type="submit" class="adm-btn" :disabled="busy || isGenerating(it)">Сохранить</button>
             <button type="button" class="adm-btn soft" @click="cancel">Отмена</button>
-            <button v-if="it.id" type="button" class="adm-btn danger" :disabled="busy" @click="remove(it)">{{ confirming ? 'Точно удалить?' : 'Удалить' }}</button>
+            <button v-if="it.id" type="button" class="adm-btn danger" :disabled="busy || isGenerating(it)" @click="remove(it)">{{ confirming ? 'Точно удалить?' : 'Удалить' }}</button>
           </div>
         </form>
       </div>
@@ -81,18 +83,25 @@
 <script>
 import { adminApi, api, ApiError } from '../services/api'
 import { section, errorText } from './shared'
+import AdminExamplePicker from './AdminExamplePicker.vue'
 
 const local = (iso) => { if (!iso) return ''; const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16) }
 
 export default {
   name: 'AdminShowcase',
   mixins: [section],
+  components: { AdminExamplePicker },
   props: { searchContext: { type: String, default: '' } },
   data: () => ({
-    tabs: { photosets: 'Фото- и видеосеты', news: 'Новости' }, tab: 'photosets', items: { photosets: [], news: [] }, edit: null, f: {}, confirming: false, gen: { id: null }, bulk: { on: false, done: 0, total: 0, stop: false },
+    tabs: { photosets: 'Фото- и видеосеты', news: 'Новости' }, tab: 'photosets', items: { photosets: [], news: [] }, edit: null, f: {}, confirming: false, gen: { id: null }, picker: null, models: null, modelsLoading: false, bulk: { on: false, done: 0, total: 0, stop: false },
     stickers: ['art', 'coin', 'crown', 'cry', 'fire', 'gem', 'gift', 'heart', 'hourglass', 'hundred', 'magic', 'money', 'moneybag', 'party', 'robot', 'rocket', 'sleep', 'sparkles', 'star', 'starstruck', 'thinking', 'wave'],
   }),
-  computed: { missing() { return this.items.photosets.filter((p) => p.id && p.is_active && p.kind !== 'video' && !p.cover_url) } },
+  computed: {
+    missing() { return this.items.photosets.filter((p) => p.id && p.is_active && p.kind === 'image' && !p.cover_url) },
+    exampleModels() {
+      return (this.models || []).filter((m) => m.kind === this.picker?.kind && m.is_active && m.driver !== 'unavailable')
+    },
+  },
   async mounted() {
     if (['news', 'showcase-news'].includes(this.searchContext)) this.tab = 'news'
     await this.load()
@@ -116,38 +125,69 @@ export default {
       this.confirming = false
       this.f = { ...it, ends_at: local(it.ends_at) }
     },
-    add() {
+    async add() {
       this.cancel()
       const list = this.items[this.tab]
       const fresh = this.tab === 'photosets'
-        ? { id: null, kind: 'image', name: '', description: '', prompt: '', cover_url: '', seed: Math.floor(Math.random() * 100), palette: 0, is_trending: false, trend_hint: '', sort: list.length, is_active: true }
+        ? { id: null, kind: 'image', name: '', description: '', prompt: '', cover_url: '', is_trending: false, trend_hint: '', sort: (list.at(-1)?.sort ?? -1) + 1, is_active: false }
         : { id: null, title: '', subtitle: '', sticker: 'rocket', style: 'ember', action: null, sort: list.length, is_active: true, ends_at: null }
       this.toggle(fresh)
       this.items[this.tab].push(fresh)
+      await this.scrollToEditor()
+    },
+    async scrollToEditor() {
+      await this.$nextTick()
+      const row = this.$el.querySelector('.adm-item > .row[aria-expanded="true"]')
+      row?.focus({ preventScroll: true })
+      row?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     },
     cancel() {
+      this.picker = null
       this.items[this.tab] = this.items[this.tab].filter((x) => x.id)
       this.edit = null
     },
     upload(e) {
       const file = e.target.files[0]
       e.target.value = ''
-      if (file) return this.run(async () => { this.f.cover_url = (await adminApi.upload(file, this.f.kind)).url }, 'Обложка загружена')
+      const draft = this.f
+      if (file) return this.run(async () => { draft.cover_url = (await adminApi.upload(file, draft.kind)).url }, 'Обложка загружена')
     },
-    generateFrom(it, e) {
-      const file = e.target.files[0]
-      e.target.value = ''
-      if (file) return this.generate(it, file)
+    isGenerating(it) { return !!it.kind && !!it.id && this.gen.id === it.id },
+    async pickExample(it, withPhoto = false) {
+      this.picker = { id: it?.id, kind: it?.kind || 'image', model: '', withPhoto }
+      if (this.modelsLoading) return
+      if (!this.models) {
+        this.modelsLoading = true
+        try { this.models = (await adminApi.list('models')).data }
+        catch (e) {
+          this.picker = null
+          this.app.toast(errorText(e), 'cry')
+        } finally { this.modelsLoading = false }
+      }
+      await this.$nextTick()
+      const group = this.$el.querySelector('.adm-example-picker')
+      group?.scrollIntoView({ block: 'nearest' })
+      group?.querySelector('select')?.focus({ preventScroll: true })
     },
-    /** Runs the photoset prompt on the server, waits for the picture and makes it the cover. */
-    async makeExample(it, file) {
+    launchExample(file) {
+      if (!this.picker || !this.picker.model || this.gen.id || this.bulk.on || this.busy) return
+      const { id, model } = this.picker
+      this.picker = null
+      if (!id) return this.generateAll(model)
+      const it = this.items.photosets.find((p) => p.id === id)
+      if (it) return this.generate(it, model, file)
+    },
+    async makeExample(it, model, file) {
       this.gen = { id: it.id }
       try {
-        let g = (await adminApi.example(it.id, file)).data
+        let g = (await adminApi.example(it.id, model, file)).data
         for (let i = 0; i < 150 && !this.gone && ['queued', 'processing'].includes(g.status); i++) {
           await new Promise((r) => setTimeout(r, 2000))
+          if (this.gone) return false
           g = (await api.generation(g.id)).data
         }
+        if (this.gone) return false
+        if (['queued', 'processing'].includes(g.status)) throw new ApiError(408, { message: 'Пример ещё в работе. Проверьте результат в чате бота.' })
         if (g.status !== 'done') throw new ApiError(422, { message: g.error === 'content_filtered' ? 'Модель отклонила запрос, попробуйте ещё раз или измените промпт' : g.error === 'unavailable' ? 'Модель сейчас недоступна, проверьте провайдера' : 'Не получилось создать пример, попробуйте ещё раз' })
         const saved = (await adminApi.useExample(it.id, g.id)).data
         it.cover_url = saved.cover_url
@@ -157,36 +197,53 @@ export default {
         this.gen = { id: null }
       }
     },
-    async generate(it, file = null) {
-      try { await this.makeExample(it, file); this.app.toast('Пример готов и поставлен на обложку'); this.app.reloadCatalog() } catch (e) { this.app.toast(errorText(e), 'cry') }
+    async generate(it, model, file) {
+      try {
+        if (await this.makeExample(it, model, file)) {
+          this.app.toast('Пример готов и поставлен на обложку')
+          this.app.reloadCatalog()
+        }
+      } catch (e) { if (!this.gone) this.app.toast(errorText(e), 'cry') }
     },
-    async generateAll() {
+    async generateAll(model) {
       const list = [...this.missing]
       this.bulk = { on: true, done: 0, total: list.length, stop: false }
       let failed = 0
       for (const it of list) {
         if (this.bulk.stop) break
-        try { await this.makeExample(it, null) } catch { failed++ }
+        try { await this.makeExample(it, model) } catch { failed++ }
         this.bulk.done++
       }
       this.bulk.on = false
+      if (this.gone) return
       this.app.reloadCatalog()
       this.app.toast(failed ? `Готово, не получилось: ${failed}. Можно повторить.` : 'Примеры готовы', failed ? 'cry' : null)
     },
     async save() {
+      const tab = this.tab
+      const editing = this.edit
       const { id, ...body } = this.f
-      if (this.tab === 'photosets') { body.cover_url = body.cover_url || null; body.trend_hint = body.is_trending ? body.trend_hint || null : null }
+      if (tab === 'photosets') { body.cover_url = body.cover_url || null; body.trend_hint = body.is_trending ? body.trend_hint || null : null }
       else body.ends_at = body.ends_at ? new Date(body.ends_at).toISOString() : null
       await this.run(async () => {
-        const r = id ? await adminApi.update(this.tab, id, body) : await adminApi.create(this.tab, body)
-        this.items[this.tab] = this.items[this.tab].filter((x) => x.id && x.id !== r.data.id).concat(r.data).sort((a, b) => a.sort - b.sort || a.id - b.id)
-        this.edit = null
+        const r = id ? await adminApi.update(tab, id, body) : await adminApi.create(tab, body)
+        this.items[tab] = this.items[tab].filter((x) => x !== editing && x.id !== r.data.id).concat(r.data).sort((a, b) => a.sort - b.sort || a.id - b.id)
+        if (this.edit === editing) {
+          this.cancel()
+          if (!id && tab === 'photosets') this.toggle(this.items[tab].find((p) => p.id === r.data.id))
+        }
         this.app.reloadCatalog()
       }, 'Сохранено')
     },
     async remove(it) {
       if (!this.confirming) { this.confirming = true; return }
-      await this.run(async () => { await adminApi.remove(this.tab, it.id); this.items[this.tab] = this.items[this.tab].filter((x) => x !== it); this.edit = null; this.app.reloadCatalog() }, 'Удалено')
+      const tab = this.tab
+      await this.run(async () => {
+        await adminApi.remove(tab, it.id)
+        this.items[tab] = this.items[tab].filter((x) => x !== it)
+        if (this.edit === it) this.cancel()
+        this.app.reloadCatalog()
+      }, 'Удалено')
     },
   },
 }

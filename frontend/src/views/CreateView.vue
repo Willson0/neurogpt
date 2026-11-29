@@ -50,12 +50,14 @@ export default {
     title() {
       const g = this.gen
       if (!g) return ''
+      if (g.pending) return 'Отправляем фото'
       if (g.done) return g.failed ? 'Не получилось' : 'Готово'
       return this.isVideo ? 'Снимаем видео' : this.isSong ? 'Сочиняем песню' : g.kind === 'tool' ? 'Обрабатываем' : 'Проявляем картинку'
     },
     eta() {
       const g = this.gen
       if (!g) return ''
+      if (g.pending) return 'Генерация начнётся после загрузки'
       if (g.done) return g.failed ? 'Токены вернулись на баланс' : `Списано ${tok(g.cost)}, результат уже в чате`
       return this.allQueued ? 'Вы в очереди, обычно это недолго' : 'Работаем, можно свернуть: пришлём результат в чат'
     },

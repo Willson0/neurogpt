@@ -10,6 +10,7 @@ use App\Models\Payment;
 use App\Models\User;
 use App\Services\Billing\Wallet;
 use App\Services\Payments\SubscriptionCatalog;
+use App\Services\Telegram\Bot;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -86,21 +87,34 @@ class UsersController extends Controller
     }
 
     /** Adds or takes tokens; the change is written to the user's history like any other operation. */
-    public function balance(Request $request, User $user, Wallet $wallet)
+    public function balance(Request $request, User $user, Wallet $wallet, Bot $bot)
     {
         $data = $request->validate([
             'amount' => ['required', 'integer', 'not_in:0', 'between:-100000000,100000000'],
             'comment' => ['nullable', 'string', 'max:120'],
         ]);
         try {
-            $data['amount'] > 0
+            $entry = $data['amount'] > 0
                 ? $wallet->credit($user, $data['amount'], 'bonus', 'Начисление от администрации', [], $data['comment'] ?? null)
                 : $wallet->debit($user, -$data['amount'], 'Списание администрацией', [], $data['comment'] ?? null);
         } catch (InsufficientBalance) {
             throw ValidationException::withMessages(['amount' => 'На балансе меньше токенов']);
         }
 
-        return response()->json(['data' => $this->user($user->refresh()->loadCount(['generations as created' => fn ($g) => $g->where('status', 'done')]))]);
+        $added = $entry->amount > 0;
+        $title = $added ? '🟢 <b>Токены начислены</b>' : '🟠 <b>Токены списаны</b>';
+        $amount = ($added ? '+' : '−').number_format(abs($entry->amount), 0, ',', ' ');
+        $balance = number_format($entry->balance_after, 0, ',', ' ');
+        $notified = $bot->sendMessage(
+            $user->telegram_id,
+            "$title\n\nИзменение баланса <b>$amount</b>\nДоступно токенов <b>$balance</b>",
+            ['parse_mode' => 'HTML'],
+        ) !== null;
+
+        return response()->json([
+            'data' => $this->user($user->refresh()->loadCount(['generations as created' => fn ($g) => $g->where('status', 'done')])),
+            'notified' => $notified,
+        ]);
     }
 
     // ---------- admins ----------

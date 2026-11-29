@@ -260,7 +260,7 @@ class CatalogController extends Controller
 
     public function photosets()
     {
-        return response()->json(['data' => Photoset::orderBy('sort')->orderBy('id')->get()->map(fn ($p) => $this->photoset($p))]);
+        return response()->json(['data' => Photoset::withoutDemos()->orderBy('sort')->orderBy('id')->get()->map(fn ($p) => $this->photoset($p))]);
     }
 
     public function savePhotoset(Request $request, ?Photoset $photoset = null)
@@ -313,11 +313,14 @@ class CatalogController extends Controller
             'file' => ['nullable', 'file', 'max:'.config('neurogpt.upload_max_kb'), 'mimetypes:image/jpeg,image/png,image/webp'],
             'model' => ['nullable', 'string', 'max:32', 'regex:/^[a-z0-9_-]+$/'],
         ]);
-        abort_unless($photoset->is_active, 422, 'Сначала включите фотосет');
+        $model = $request->input('model');
+        if ($model && ! AiModel::active()->where('kind', $photoset->kind)->where('slug', $model)->exists()) {
+            throw ValidationException::withMessages(['model' => 'Выберите доступную модель для этого типа пресета']);
+        }
 
         try {
             [$generation] = $service->create($request->user(), [
-                'kind' => $photoset->kind, 'photoset_id' => $photoset->id, 'format' => '9:16', 'model' => $request->input('model'),
+                'kind' => $photoset->kind, 'photoset_id' => $photoset->id, 'format' => '9:16', 'model' => $model,
                 'prompt' => $request->hasFile('file') ? '' : 'No reference photo is attached for this example: show a fictional adult person who fits the scene.',
             ], $request->file('file'), free: true);
         } catch (TooManyActive $e) {
@@ -331,7 +334,8 @@ class CatalogController extends Controller
     public function photosetCover(Request $request, Photoset $photoset)
     {
         $data = $request->validate(['generation_id' => ['required', 'integer']]);
-        $g = Generation::where('user_id', $request->user()->id)->where('photoset_id', $photoset->id)->where('kind', $photoset->kind)->where('status', 'done')
+        $g = Generation::where('user_id', $request->user()->id)->where('photoset_id', $photoset->id)->where('kind', $photoset->kind)
+            ->where('status', 'done')
             ->whereNotNull('result_path')->find($data['generation_id']);
         $disk = Storage::disk('public');
         if (! $g || ! $disk->exists($g->result_path)) {

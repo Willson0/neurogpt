@@ -117,7 +117,14 @@ export default {
       this.comment = ''
     },
     replace(old, fresh) { const i = this.items.indexOf(old); this.items.splice(i, 1, fresh); this.edit = this.items[i]; if (fresh.id === this.app.user.id) this.app.refreshUser() },
-    balance(u, sign) { return this.run(async () => { this.replace(u, (await adminApi.balance(u.id, sign * this.amount, this.comment || null)).data) }, sign > 0 ? 'Токены начислены' : 'Токены списаны') },
+    balance(u, sign) {
+      return this.run(async () => {
+        const result = await adminApi.balance(u.id, sign * this.amount, this.comment || null)
+        this.replace(u, result.data)
+        const status = sign > 0 ? 'Токены начислены' : 'Токены списаны'
+        this.app.toast(result.notified ? status : status + '. Уведомление не доставлено')
+      })
+    },
     setPlan(u) { return this.run(async () => { this.replace(u, (await adminApi.update('users', u.id, { plan: this.plan, plan_days: this.plan === 'free' ? null : this.days })).data) }, 'Подписка обновлена') },
     toggleAlerts(admin) {
       return this.run(async () => {

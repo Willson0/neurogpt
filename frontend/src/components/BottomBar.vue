@@ -69,6 +69,7 @@ export default {
             ? { main: 'Назад', onMain: () => a.back() }
             : { main: 'Открыть чат с ботом', sec: 'Ещё вариант', onMain: () => (tg.isTelegram ? tg.close() : a.toast('Результат пришёл в чат с ботом')), onSec: () => this.again() }
         }
+        if (g.pending) return null
         const queued = g.items.every((i) => i.status === 'queued')
         return { main: 'Свернуть, пришлю в чат', sec: queued ? 'Отменить, токены вернутся' : null, secDanger: true, onMain: () => a.minimize(), onSec: () => a.cancelGeneration() }
       }

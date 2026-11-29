@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Photoset;
 use App\Models\User;
 use Tests\TestCase;
 
@@ -65,6 +66,7 @@ class AuthTest extends TestCase
 
     public function test_bootstrap_hides_songs_and_prompts(): void
     {
+        Photoset::create(['name' => 'Портрет', 'prompt' => 'Keep the face recognizable.']);
         $res = $this->as(1001)->getJson('/api/bootstrap')->assertOk();
         $res->assertJsonPath('features.songs', false)->assertJsonMissingPath('models.song');
         $this->assertCount(5, $res->json('models.video'));

@@ -5,13 +5,12 @@ namespace Database\Seeders;
 use App\Models\AiModel;
 use App\Models\Bot\BotModel;
 use App\Models\News;
-use App\Models\Photoset;
 use App\Services\Bot\BotSync;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
 
 /**
- * The catalog: models, tools, photosets, news. Safe to run on every start. It fills the app tables (wa_*) from
+ * The catalog: models, tools, news. Safe to run on every start. It fills the app tables (wa_*) from
  * config/neurogpt.php and .env, but never overwrites a row the admin has edited in the panel (edited_at), a row
  * linked to the bot (bot_model_id / prompt_id: the bot's values win), and never brings back a row the admin deleted.
  *
@@ -132,38 +131,6 @@ class DatabaseSeeder extends Seeder
             ], "model:tool:$slug");
         }
         AiModel::where('kind', 'tool')->whereNull('edited_at')->whereNotIn('slug', array_keys(config('neurogpt.tools')))->update(['is_active' => false]);
-
-        // ---- photosets: a ready idea applied to the user's own photo ----
-        $keep = 'Use the attached photo as the only reference for the person. Keep the face fully recognizable: same facial features, face shape, skin tone, eye color, hair color and hairstyle, same apparent age and gender. One person in the frame unless the photo shows several. No text, no watermarks, no extra limbs or fingers.';
-        $sets = [
-            ['Аниме-аватар', 3, 3, 'Ваш портрет в стиле аниме: мягкий свет, пастельные тона и аккуратные контуры. Подойдёт для аватарки.',
-                "Redraw the person as a high-quality anime character portrait: clean line art, cel shading, large expressive eyes, soft pastel palette, gentle rim light, simple dreamy background with bokeh. Head-and-shoulders framing. $keep", 'Из вашего селфи'],
-            ['Деловой портрет', 41, 4, 'Студийное фото в деловом стиле: для резюме, сайта и соцсетей.',
-                "Create a professional corporate headshot of the person: tailored dark blazer, soft diffused studio lighting, neutral gray gradient background, shoulders-up framing, sharp focus on the eyes, natural skin texture, confident friendly expression. Photorealistic, like a photo by a professional photographer. $keep", 'Для резюме'],
-            ['3D-мультгерой', 52, 2, 'Вы как герой современного мультфильма: большие глаза, мягкий свет, объёмная картинка.',
-                "Turn the person into a stylized 3D animated movie character in the style of modern Pixar films: slightly enlarged eyes, smooth skin shading, detailed hair, warm cinematic lighting, colorful softly blurred background. Waist-up framing. $keep", 'Как в мультфильме'],
-            ['Новогодняя открытка', 9, 1, 'Вы в заснеженном городе с тёплыми огнями. Открытка для сторис или поздравления.',
-                "Place the person into a cozy winter holiday scene: snowy evening street, warm glowing garlands and shop windows, soft falling snow, knitted scarf and warm coat, happy relaxed expression, cinematic shallow depth of field. Photorealistic. $keep", 'Для сторис'],
-            ['Неон-портрет', 27, 0, 'Ночной город, неоновая подсветка и резкие контрасты. Для постеров и обложек.',
-                "Create a cinematic neon portrait of the person at night: rain-wet city street, magenta and cyan neon signs reflecting on the skin, strong rim light, moody contrast, shallow depth of field. Photorealistic. $keep", null],
-            ['Киберпанк', 63, 0, 'Футуристический образ: технологичная одежда, голограммы и мегаполис будущего.',
-                "Reimagine the person as a cyberpunk character: futuristic techwear jacket, subtle glowing accents, holographic billboards and a dense futuristic megacity behind, teal and orange lighting, highly detailed digital art. $keep", null],
-            ['Королевский портрет', 74, 4, 'Классическая живопись маслом: бархат, золото и мягкий свет старых мастеров.',
-                "Paint the person as a classical royal oil portrait in the style of the old masters: rich velvet and gold-embroidered clothing, dark warm background, soft Rembrandt lighting, visible brush strokes, museum quality. $keep", 'Как в музее'],
-            ['Ретро-плёнка 90-х', 85, 1, 'Тёплый плёночный кадр: зерно, вспышка и атмосфера девяностых.',
-                "Restyle the photo as an authentic 1990s film snapshot of the person: warm faded colors, visible film grain, direct on-camera flash, slightly soft focus, period-appropriate casual clothing and interior. Photorealistic. $keep", null],
-            ['Космонавт', 96, 3, 'Вы в скафандре на фоне Земли и звёзд. Эффектный кадр для аватарки.',
-                "Portray the person as an astronaut: detailed white space suit, helmet with an open clear visor showing the face, planet Earth and stars in the background, realistic rim light from the sun, cinematic composition. Photorealistic. $keep", null],
-            ['Акварельный питомец', 33, 2, 'Ваш питомец в мягкой акварели на светлом фоне. Хорошо смотрится в альбоме.',
-                'Paint the animal from the attached photo as a delicate watercolor illustration: soft washes, visible paper texture, light airy background, gentle color bleeding around the edges. Keep the animal recognizable: same breed, coat color, markings and pose. No text, no watermarks.', 'Фото питомца'],
-        ];
-        foreach ($sets as $i => [$name, $seed, $pal, $desc, $prompt, $hint]) {
-            $this->sync(Photoset::class, ['name' => $name], [
-                'seed' => $seed, 'palette' => $pal, 'description' => $desc, 'prompt' => $prompt,
-                'is_trending' => $hint !== null, 'trend_hint' => $hint, 'sort' => $i, 'is_active' => true,
-            ], "photoset:$name");
-        }
-        Photoset::whereNotIn('name', array_column($sets, 0))->whereNull('edited_at')->whereNull('prompt_id')->whereNull('cover_url')->update(['is_active' => false]);
 
         // ---- news cards on the home screen ----
         $news = [

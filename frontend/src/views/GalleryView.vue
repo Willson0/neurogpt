@@ -23,9 +23,9 @@
       <p>Новые готовые идеи появятся здесь.</p>
     </div>
     <div v-else class="psets">
-      <button v-for="(ps, k) in sets" :key="ps.id" type="button" class="pset" :style="{ '--i': k }" @click="open(ps)">
+      <button v-for="(ps, k) in sets" :key="ps.id" type="button" class="pset" :class="{ 'pset-text': !ps.cover_url }" :style="{ '--i': k }" @click="open(ps)">
         <video v-if="videoExample(ps)" :src="ps.cover_url" class="pset-video" muted playsinline preload="metadata" />
-        <ArtCanvas v-else :src="ps.cover_url" :seed="ps.seed" :palette="ps.palette" :w="180" :h="226" />
+        <img v-else-if="ps.cover_url" :src="ps.cover_url" alt="" loading="lazy">
         <span class="pset-price"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ price }}</span>
         <span><b>{{ ps.name }}</b></span>
       </button>
@@ -38,11 +38,10 @@ import { useApp } from '../stores/app'
 import { tg } from '../services/telegram'
 import BalanceButton from '../components/BalanceButton.vue'
 import Sticker from '../components/Sticker.vue'
-import ArtCanvas from '../components/ArtCanvas.vue'
 
 export default {
   name: 'GalleryView',
-  components: { BalanceButton, Sticker, ArtCanvas },
+  components: { BalanceButton, Sticker },
   data: () => ({ kind: 'image', kinds: [{ id: 'image', name: 'Фотосеты' }, { id: 'video', name: 'Видеосеты' }] }),
   computed: {
     app() { return useApp() },
@@ -55,5 +54,8 @@ export default {
 
 <style scoped>
 .filters { margin-bottom: 14px; }
-.pset-video { display: block; object-fit: cover; width: 100%; aspect-ratio: 180 / 226; }
+.pset.pset-text { display: grid; align-content: space-between; gap: var(--space-sm); padding: var(--space-sm); aspect-ratio: auto; min-height: 100px; color: var(--color-ink); background: var(--color-surface); }
+.pset-text > span { position: static; padding: 0; background: none; overflow-wrap: anywhere; }
+.pset-text > .pset-price { position: static; justify-self: end; background: var(--color-surface-2); color: var(--color-ink); }
+.pset-video { position: absolute; inset: 0; display: block; object-fit: cover; width: 100%; height: 100%; }
 </style>

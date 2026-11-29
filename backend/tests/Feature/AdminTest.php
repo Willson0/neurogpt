@@ -207,7 +207,7 @@ class AdminTest extends TestCase
         $id = $this->admin()->postJson('/api/admin/photosets', ['name' => 'Мой сет', 'prompt' => 'Draw.', 'cover_url' => $url, 'is_trending' => true])->assertCreated()->json('data.id');
         $this->admin()->patchJson("/api/admin/photosets/$id", ['description' => 'Описание', 'cover_url' => 'javascript:alert(1)'])->assertStatus(422);
         $this->admin()->patchJson("/api/admin/photosets/$id", ['description' => 'Описание'])->assertOk();
-        $first = Photoset::orderBy('id')->first();
+        $first = Photoset::create(['name' => 'Удаляемый набор', 'prompt' => 'Draw.']);
         $this->admin()->deleteJson("/api/admin/photosets/{$first->id}")->assertOk();
 
         $nid = $this->admin()->postJson('/api/admin/news', ['title' => 'Акция', 'subtitle' => 'Скидки', 'style' => 'gold', 'action' => 'topup'])->assertCreated()->json('data.id');
@@ -218,6 +218,21 @@ class AdminTest extends TestCase
         $this->assertNull(Photoset::find($first->id));
         $this->assertFalse(News::find($nid)->is_active);
         $this->assertSame('Мой сет', collect($this->as(4)->getJson('/api/bootstrap')->json('photosets'))->last()['name']);
+    }
+
+    public function test_legacy_demos_stay_out_of_both_catalogs_after_seeding(): void
+    {
+        $demo = Photoset::create(['name' => 'Аниме-аватар', 'seed' => 3, 'prompt' => 'Demo', 'is_trending' => true]);
+        $custom = Photoset::create(['name' => 'Другой пресет', 'seed' => 3, 'prompt' => 'Custom']);
+        $edited = Photoset::create(['name' => 'Аниме-аватар', 'seed' => 3, 'prompt' => 'Edited', 'edited_at' => now()]);
+        $withCover = Photoset::create(['name' => 'Деловой портрет', 'seed' => 41, 'prompt' => 'Saved', 'cover_url' => '/storage/covers/real.jpg']);
+        $this->seed(DatabaseSeeder::class);
+
+        foreach ([$this->admin()->getJson('/api/admin/photosets')->json('data'), $this->as(4)->getJson('/api/bootstrap')->json('photosets')] as $sets) {
+            $this->assertSame([$custom->id, $edited->id, $withCover->id], collect($sets)->pluck('id')->sort()->values()->all());
+        }
+        $this->assertNotNull(Photoset::find($demo->id));
+        $this->assertSame(4, Photoset::count());
     }
 
     public function test_admin_sees_all_generations_with_prompts_and_filters(): void
@@ -267,10 +282,18 @@ class AdminTest extends TestCase
     {
         $user = $this->user(9, 10);
         $this->admin()->getJson('/api/admin/users?q=9')->assertOk()->assertJsonPath('summary.total', 1)->assertJsonPath('data.0.balance', 10);
-        $this->admin()->postJson("/api/admin/users/{$user->id}/balance", ['amount' => 500, 'comment' => 'Подарок'])->assertOk()->assertJsonPath('data.balance', 510);
-        $this->admin()->postJson("/api/admin/users/{$user->id}/balance", ['amount' => -10])->assertOk()->assertJsonPath('data.balance', 500);
+        $this->admin()->postJson("/api/admin/users/{$user->id}/balance", ['amount' => 500, 'comment' => 'Подарок'])->assertOk()->assertJsonPath('data.balance', 510)->assertJsonPath('notified', true);
+        $this->admin()->postJson("/api/admin/users/{$user->id}/balance", ['amount' => -10])->assertOk()->assertJsonPath('data.balance', 500)->assertJsonPath('notified', true);
         $this->admin()->postJson("/api/admin/users/{$user->id}/balance", ['amount' => -9999])->assertStatus(422);
         $this->assertSame(500, $user->refresh()->balance);
+        $notifications = Http::recorded(fn ($request) => str_ends_with($request->url(), '/sendMessage') && $request['chat_id'] === $user->id)->values();
+        $this->assertCount(2, $notifications);
+        $this->assertSame('HTML', $notifications[0][0]['parse_mode']);
+        $this->assertStringContainsString('<b>+500</b>', $notifications[0][0]['text']);
+        $this->assertStringContainsString('<b>510</b>', $notifications[0][0]['text']);
+        $this->assertStringNotContainsString('Подарок', $notifications[0][0]['text']);
+        $this->assertStringContainsString('<b>−10</b>', $notifications[1][0]['text']);
+        $this->assertStringContainsString('<b>500</b>', $notifications[1][0]['text']);
         $this->assertSame(2, $user->transactions()->whereIn('title', ['Начисление от администрации', 'Списание администрацией'])->count());
 
         ShopItem::create(['active' => true, 'text_name' => 'Клуб', 'category' => 'sub', 'item' => 'club', 'amount' => 45, 'price' => 749]);
@@ -318,16 +341,28 @@ class AdminTest extends TestCase
         $this->as(42)->getJson('/api/me')->assertJsonPath('is_admin', false);
     }
 
+    public function test_balance_change_succeeds_if_bot_delivery_fails(): void
+    {
+        $user = $this->user(9, 10);
+        $this->partialMock(Bot::class)->shouldReceive('sendMessage')->once()->andReturnNull();
+        $this->admin()->postJson("/api/admin/users/{$user->id}/balance", ['amount' => 3])
+            ->assertOk()->assertJsonPath('data.balance', 13)->assertJsonPath('notified', false);
+        $this->assertSame(13, $user->refresh()->balance);
+    }
+
     public function test_photoset_example_is_generated_free_and_becomes_the_cover(): void
     {
         $admin = $this->user(self::ADMIN, 0);
-        $set = Photoset::orderBy('id')->firstOrFail();
+        $set = Photoset::create(['name' => 'Портрет', 'kind' => 'photo', 'prompt' => 'Draw a portrait.', 'is_active' => false]);
+        $model = AiModel::active()->where('kind', 'image')->where('slug', 'detail')->firstOrFail();
         $this->assertNull($set->cover_url);
 
         // without a photo, free of charge even with an empty balance
-        $id = $this->admin()->postJson("/api/admin/photosets/{$set->id}/example")->assertCreated()->assertJsonPath('data.cost', 0)->json('data.id');
+        $id = $this->admin()->postJson("/api/admin/photosets/{$set->id}/example", ['model' => $model->slug])
+            ->assertCreated()->assertJsonPath('data.kind', 'image')->assertJsonPath('data.cost', 0)->json('data.id');
         $g = Generation::findOrFail($id);
         $this->assertSame('done', $g->status);
+        $this->assertSame($model->id, $g->ai_model_id);
         $this->assertSame(0, $admin->refresh()->balance);
         $this->assertSame(0, $admin->transactions()->where('generation_id', $id)->count());
         $this->as(self::ADMIN)->post("/api/admin/photosets/{$set->id}/example", ['file' => UploadedFile::fake()->image('me.jpg', 300, 300)])->assertCreated();
@@ -337,6 +372,10 @@ class AdminTest extends TestCase
         Storage::disk('public')->assertExists(substr($url, 9));
         $this->admin()->deleteJson("/api/admin/generations/$id")->assertOk();
         Storage::disk('public')->assertExists(substr($url, 9));
+
+        // A draft can get a free example before it's published.
+        $this->assertFalse($set->refresh()->is_active);
+        $set->update(['is_active' => true]);
 
         // someone else's picture or another photoset's example cannot be used
         $this->user(2, 100);

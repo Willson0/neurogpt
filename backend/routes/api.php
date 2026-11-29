@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\Admin\ProviderEventsController;
 use App\Http\Controllers\Api\Admin\RenewalController;
 use App\Http\Controllers\Api\Admin\SettingsController;
 use App\Http\Controllers\Api\Admin\UsersController;
+use App\Http\Controllers\Api\AnswerController;
 use App\Http\Controllers\Api\BootstrapController;
 use App\Http\Controllers\Api\ChatController;
 use App\Http\Controllers\Api\GenerationController;
@@ -24,6 +25,8 @@ Route::post('telegram/webhook', TelegramWebhookController::class)->middleware('t
 Route::post('payments/yookassa/webhook', [PaymentController::class, 'webhook'])->middleware(['throttle:webhook', YooKassaIp::class]);
 Route::get('music/download/{generation}/{track}', [\App\Http\Controllers\Api\MusicController::class, 'signedDownload'])
     ->whereNumber(['generation', 'track'])->middleware(['throttle:guard', 'signed'])->name('music.download');
+Route::get('answers/{id}/shared', [AnswerController::class, 'shared'])->where('id', '[0-9]{1,20}')->middleware('throttle:guard');
+Route::get('pay/{item}', [PaymentController::class, 'link'])->where('item', '[0-9]{1,20}')->middleware('throttle:guard');
 
 // What the app needs before sign-in: the bot for the browser login button and the color theme.
 Route::get('config', fn () => response()->json([
@@ -51,6 +54,7 @@ Route::middleware(['throttle:guard', TelegramAuth::class, 'throttle:api'])->grou
     Route::get('music/{generation}/tracks/{track}/download', [\App\Http\Controllers\Api\MusicController::class, 'download'])->whereNumber(['generation', 'track']);
     Route::post('music/{generation}/tracks/{track}/send', [\App\Http\Controllers\Api\MusicController::class, 'send'])->whereNumber(['generation', 'track'])->middleware('throttle:generate');
     Route::post('prompt/improve', [GenerationController::class, 'improve'])->middleware('throttle:improve');
+    Route::get('answers/{id}', [AnswerController::class, 'show'])->where('id', '[0-9]{1,20}');
 
     Route::get('chats', [ChatController::class, 'index']);
     Route::get('chats/{chat}', [ChatController::class, 'show'])->whereNumber('chat');

@@ -4,6 +4,8 @@ namespace App\Console\Commands;
 
 use App\Models\AiModel;
 use App\Models\Photoset;
+use App\Services\Generation\MusicStudio;
+use App\Services\Payments\PaymentService;
 use App\Services\Payments\SubscriptionCatalog;
 use App\Services\Telegram\Bot;
 use Illuminate\Console\Command;
@@ -19,15 +21,38 @@ class TelegramLinks extends Command
     {
         $screens = [
             ['home', 'Главная'], ['gallery', 'Фотосеты'], ['profile', 'Профиль'], ['history', 'История операций'],
-            ['image', 'Фото'], ['video', 'Видео'], ['tools', 'Ещё (инструменты)'], ['models', 'Выбор модели'],
+            ['image', 'Фото'], ['video', 'Видео'], ['tools', 'Ещё (инструменты)'],
+            ['models', 'Выбор модели фото'], ['models-video', 'Выбор модели видео'], ['more', 'Настройки генерации'],
             ['invite', 'Пригласить друга'], ['topup', 'Пополнить токены'], ['plans', 'Подписки'],
-            ['admin', 'Админка'], ['admin-payments', 'Админка: платежи'],
+            ['admin', 'Админка'],
         ];
-        foreach (SubscriptionCatalog::offers() as $offer) {
+        foreach (['dashboard', 'content', 'models', 'tools', 'showcase', 'pricing', 'settings', 'payments', 'theme', 'users'] as $section) {
+            $screens[] = ["admin-{$section}", "Раздел админки {$section}"];
+        }
+        $packs = PaymentService::tokenOffers();
+        foreach ($packs->unique('tokens') as $pack) {
+            $screens[] = ["topup-{$pack['tokens']}", $pack['name']];
+        }
+        $offers = SubscriptionCatalog::offers();
+        foreach ($offers as $offer) {
             $screens[] = ["plans-{$offer['id']}", "Подписка {$offer['name']}, {$offer['days']} дн."];
         }
-        foreach (['image' => 'Фото: ', 'video' => 'Видео: '] as $kind => $label) {
+        foreach ($offers->unique('plan') as $offer) {
+            $screens[] = ["plans-{$offer['plan']}", "Подписка {$offer['name']}"];
+        }
+        foreach ($offers->where('days', 365)->unique('plan') as $offer) {
+            $screens[] = ["plans-{$offer['plan']}-year", "Годовая подписка {$offer['name']}"];
+        }
+        $kinds = ['image' => 'Фото: ', 'video' => 'Видео: '];
+        if (config('neurogpt.features.songs')) {
+            $screens[] = ['song', 'Музыкальная студия'];
+            $kinds['song'] = 'Песня: ';
+        }
+        foreach ($kinds as $kind => $label) {
             foreach (AiModel::active()->where('kind', $kind)->get() as $m) {
+                if ($kind === 'song' && ! isset(MusicStudio::MODELS[$m->slug])) {
+                    continue;
+                }
                 $screens[] = ["{$kind}-{$m->slug}", $label.$m->name];
             }
         }
@@ -46,6 +71,15 @@ class TelegramLinks extends Command
         $this->newLine();
         $this->table(['Экран', 'Что откроется', 'URL для web_app кнопки', 'Прямая ссылка t.me'],
             array_map(fn ($s) => [$s[0], $s[1], Bot::webAppUrl($s[0]), Bot::directLink($s[0]) ?? '—'], $screens));
+        $this->line('Ответ из query_logs (web_app): '.Bot::webAppUrl().'answer?id=<id>');
+        $this->line('Товар из shop (web_app): '.Bot::webAppUrl('shop').'&id=<id>');
+        $this->line('Работа пользователя (web_app): '.Bot::webAppUrl().'?startapp=result-<id>');
+        $products = $packs->concat($offers);
+        if ($products->isNotEmpty()) {
+            $this->newLine();
+            $this->table(['Товар', 'URL для web_app кнопки', 'Прямая ссылка t.me', 'Ссылка оплаты'],
+                $products->map(fn ($item) => [$item['name'], Bot::shopLink($item['id']), Bot::directLink('shop-'.$item['id']) ?? '—', Bot::payLink($item['id'])]));
+        }
 
         return self::SUCCESS;
     }

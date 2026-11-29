@@ -13,14 +13,16 @@ import { openAdmin } from '../stores/app'
  *
  * <link> is "<screen>" or "<screen>-<argument>", only A-Z a-z 0-9 _ - (what Telegram allows in startapp, up to 64 chars):
  *   home | gallery | profile | history | invite | more
- *   image | video | song | tools               a tab of the composer on the home screen
+ *   image | video | song (alias music) | tools a tab of the composer on the home screen
  *   image-<model> | video-<model> | song-<model>               that tab with the model chosen (detail, kling, seedance-mini ...)
  *   models | models-video                       the model list
  *   tool-<id>                                   a tool sheet (upscale, remove_bg, animate ...)
  *   photoset-<id>                               a photoset (number from the admin panel)
  *   topup | topup-<tokens>                      buying tokens, optionally with a pack chosen
- *   plans | plans-<shop item id>               subscriptions
+ *   plans | plans-<shop item id> | plans-<plan>[-year]  subscriptions
  *   result-<id>                                 one generation of this user
+ *   answer-<id>                                 the Markdown reader for one query_logs row (handled in main.js)
+ *   shop-<id>                                   one item from shop (on a web_app URL: ?startapp=shop&id=<id>)
  *   admin | admin-<section>                     admin panel (admins only): dashboard, content, models, tools, showcase,
  *                                               pricing, settings, payments, theme, users
  * Referral values (friend_<id>, ref_<id>) are not screens: the app opens on the home screen and the server credits the invite.
@@ -28,13 +30,19 @@ import { openAdmin } from '../stores/app'
  */
 
 const PATTERN = /^[A-Za-z0-9_-]{1,64}$/
+const LINK_PARAMS = ['startapp', 'tgWebAppStartParam', 'screen']
 
 /** The raw link the app was opened with, or null. initData wins: it is signed by Telegram. */
 export function readLink() {
   const q = new URLSearchParams(location.search)
-  const candidates = [tg.startParam, q.get('startapp'), q.get('tgWebAppStartParam'), q.get('screen')]
+  const candidates = [tg.startParam, ...LINK_PARAMS.map(key => q.get(key))]
   const raw = candidates.find((v) => typeof v === 'string' && PATTERN.test(v))
   return raw || null
+}
+
+export function hasLinkInQuery() {
+  const q = new URLSearchParams(location.search)
+  return LINK_PARAMS.some(key => q.has(key))
 }
 
 /** Free text for the prompt, only from a web_app URL (?prompt=...): startapp cannot carry spaces. */
@@ -51,6 +59,14 @@ export function parseLink(raw) {
   return { screen, arg }
 }
 
+export function readShopLink(raw = readLink()) {
+  const path = /^\/pay\/(\d+)\/?$/.exec(location.pathname)
+  const link = parseLink(raw)
+  if (path) return { id: path[1] }
+  if (link?.screen !== 'shop' && link?.screen !== 'pay') return null
+  return { id: link.arg || (link.screen === 'shop' ? new URLSearchParams(location.search).get('id') : '') || '' }
+}
+
 const ADMIN_SECTIONS = ['dashboard', 'content', 'models', 'tools', 'showcase', 'pricing', 'settings', 'payments', 'theme', 'users']
 
 /**
@@ -60,16 +76,34 @@ const ADMIN_SECTIONS = ['dashboard', 'content', 'models', 'tools', 'showcase', '
 export async function applyLink(app, raw = readLink(), prompt = readPrompt()) {
   // Telegram keeps start_param for the whole visit: coming back from the admin page must not jump again.
   // One opening of the Mini App has one auth_date, so the pair marks this visit.
-  const visit = `${raw}|${tg.raw?.initDataUnsafe?.auth_date || location.search}`
+  const shop = readShopLink(raw)
+  const visit = `${raw}|${tg.raw?.initDataUnsafe?.auth_date || location.search}|${shop?.id || ''}`
   try {
-    if (sessionStorage.getItem('ng_link') === visit) return false
+    if (!hasLinkInQuery() && !location.pathname.startsWith('/pay/') && sessionStorage.getItem('ng_link') === visit) return false
     sessionStorage.setItem('ng_link', visit)
   } catch { /* private mode */ }
   const link = parseLink(raw)
   if (prompt && !['song', 'music'].includes(link?.screen)) app.prompt = prompt
+  const home = (mode) => { app.tab = 'home'; app.stack = ['home']; if (mode) app.mode = mode }
+  if (shop) {
+    home()
+    const id = shop.id.replace(/^0+/, '')
+    const pack = app.packs.findIndex(item => String(item.id) === id)
+    const offer = app.subscriptionOffers.find(item => String(item.id) === id)
+    if (pack >= 0) {
+      app.packIndex = pack
+      app.linkedShopId = id
+      app.stack.push('topup')
+    } else if (offer) {
+      app.subscriptionOfferId = offer.id
+      app.stack.push('plans')
+    } else {
+      app.stack.push('shop')
+    }
+    return true
+  }
   if (!link) return false
   const { screen, arg } = link
-  const home = (mode) => { app.tab = 'home'; app.stack = ['home']; if (mode) app.mode = mode }
 
   switch (screen) {
     case 'home':
@@ -108,7 +142,7 @@ export async function applyLink(app, raw = readLink(), prompt = readPrompt()) {
       return true
     }
     case 'models':
-      home(['image', 'video', 'song'].includes(arg) ? arg : null)
+      home(['video', 'song'].includes(arg) ? arg : 'image')
       app.openSheet('models')
       return true
     case 'more':
@@ -141,10 +175,11 @@ export async function applyLink(app, raw = readLink(), prompt = readPrompt()) {
     case 'plans': {
       home()
       const offers = app.subscriptionOffers
-      const old = /^(.*)-(month|year)$/.exec(arg)
+      const period = /^(.*)-(month|year)$/.exec(arg)
       const offer = offers.find((item) => String(item.id) === arg)
+        || offers.find((item) => item.plan === arg && item.days === 30)
         || offers.find((item) => item.plan === arg)
-        || (old && offers.find((item) => item.plan === old[1] && item.days === (old[2] === 'year' ? 365 : 30)))
+        || (period && offers.find((item) => item.plan === period[1] && item.days === (period[2] === 'year' ? 365 : 30)))
       app.subscriptionOfferId = offer?.id ?? null
       app.stack = ['home', 'plans']
       return true

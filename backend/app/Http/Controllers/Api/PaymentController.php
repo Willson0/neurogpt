@@ -20,6 +20,35 @@ use Throwable;
 
 class PaymentController extends Controller
 {
+    public function link(string $item)
+    {
+        $row = ShopItem::find($item);
+        abort_unless($row, 404);
+
+        $tokens = $row->category === 'token';
+        abort_unless($tokens || ($row->category === config('neurogpt.bot.shop.sub_category') && ! in_array($row->item, ['', 'free'], true)), 404);
+        $offers = $tokens ? ShopItem::tokenOffers() : SubscriptionCatalog::purchasable();
+        $available = $offers->whereKey($row->id)->exists();
+        $description = $tokens ? json_decode($row->description ?? '', true) : null;
+
+        return response()->json(['data' => [
+            'item_id' => $row->id,
+            'name' => $row->text_name,
+            'kind' => $tokens ? 'tokens' : 'plan',
+            'tokens' => $tokens ? $row->amount : null,
+            'days' => $tokens ? null : $row->amount,
+            'price' => $row->price,
+            'stars' => $row->price > 0 ? PaymentService::stars($row->price) : 0,
+            'description' => is_array($description) ? null : $row->description,
+            'photo' => $description['photo'] ?? null,
+            'video' => $description['video'] ?? null,
+            'available' => $available,
+            'pay_link' => Bot::payLink($row->id),
+            'telegram_link' => $available ? Bot::directLink('pay-'.$row->id) : null,
+            'methods' => PaymentService::methods(),
+        ]]);
+    }
+
     public function topup(Request $request, PaymentService $payments)
     {
         $data = $request->validate([

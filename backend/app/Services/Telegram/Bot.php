@@ -2,6 +2,7 @@
 
 namespace App\Services\Telegram;
 
+use App\Http\Controllers\Api\AnswerController;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -96,6 +97,23 @@ class Bot
         }
 
         return $url.'?startapp='.$screen;
+    }
+
+    public static function answerLink(int $logId, bool $signed = true): string
+    {
+        $url = self::webAppUrl().'answer?id='.$logId;
+
+        return $signed ? $url.'&sig='.AnswerController::signature($logId) : $url;
+    }
+
+    public static function shopLink(int $itemId): string
+    {
+        return self::webAppUrl('shop').'&id='.$itemId;
+    }
+
+    public static function payLink(int $itemId): string
+    {
+        return self::webAppUrl().'pay/'.$itemId;
     }
 
     /** A value the app understands as a screen: the startapp alphabet, and not a referral code. */

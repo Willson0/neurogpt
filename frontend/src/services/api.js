@@ -74,6 +74,10 @@ export const api = {
   dailyBonus: () => request('POST', '/bonus/daily'),
   generations: (q) => request('GET', '/generations', { query: q }),
   generation: (id) => request('GET', `/generations/${id}`),
+  answer: (id, sig) => sig
+    ? request('GET', `/answers/${id}/shared`, { query: { sig } })
+    : request('GET', `/answers/${id}`),
+  shopItem: (id) => request('GET', `/pay/${id}`),
   createGeneration: (fields, file) => {
     const form = new FormData()
     Object.entries(fields).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && form.append(k, v))

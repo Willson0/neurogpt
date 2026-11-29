@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Admin;
 
 use App\Models\Bot\ShopItem;
 use App\Services\Payments\PaymentService;
+use App\Services\Telegram\Bot;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -42,6 +43,8 @@ class ShopController
             'price' => $offer->price,
             'stars' => PaymentService::stars($offer->price),
             'active' => $offer->active,
+            'shop_link' => Bot::shopLink($offer->id),
+            'pay_link' => Bot::payLink($offer->id),
         ];
     }
 }

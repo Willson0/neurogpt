@@ -27,6 +27,7 @@ export const useApp = defineStore('app', {
     photosets: [],
     news: [],
     packs: [],
+    linkedShopId: null,
     subscriptionOffers: [],
     tools: [],
     styles: [],
@@ -146,13 +147,14 @@ export const useApp = defineStore('app', {
       try {
         const data = await api.bootstrap()
         this.applyBootstrap(data)
+        // Honor the bot's requested screen before deciding whether to show onboarding.
+        const opened = !this._linked && await applyLink(this)
+        this._linked = true
         const firstVisit = !localStorage.getItem('ng_seen')
         if (firstVisit) {
           try { localStorage.setItem('ng_seen', '1') } catch { /* private mode */ }
-          if (data.user.balance > 0 && data.user.stats.created === 0) this.openSheet('first')
+          if (!opened && data.user.balance > 0 && data.user.stats.created === 0) this.openSheet('first')
         }
-        // a bot button or a t.me link may ask for a given screen (?startapp=...): opened once, on the first start
-        if (!this._linked) { this._linked = true; await applyLink(this) }
         this.refreshDailyBonus()
       } catch (e) {
         this.bootError = e instanceof ApiError ? e : new ApiError(0, { code: 'network' })

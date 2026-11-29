@@ -3,23 +3,28 @@ import vue from '@vitejs/plugin-vue'
 import { adminSearchIndex } from './build/adminSearchIndex.js'
 import { fileURLToPath } from 'node:url'
 
-// /admin is a page of its own: in development it is served from admin.html like nginx does in production
-const adminPage = {
-  name: 'admin-page',
+const rewritePage = (req, _res, next) => {
+  req.url = req.url.replace(/^\/(admin|answer)\/?(?=\?|$)/, '/$1.html')
+  next()
+}
+
+const standalonePages = {
+  name: 'standalone-pages',
   configureServer(server) {
-    server.middlewares.use((req, _res, next) => {
-      if (/^\/admin\/?(\?|$)/.test(req.url)) req.url = req.url.replace(/^\/admin\/?/, '/admin.html')
-      next()
-    })
+    server.middlewares.use(rewritePage)
+  },
+  configurePreviewServer(server) {
+    server.middlewares.use(rewritePage)
   },
 }
 
 export default defineConfig({
-  plugins: [adminSearchIndex(), vue(), adminPage],
+  plugins: [adminSearchIndex(), vue(), standalonePages],
   build: {
     rollupOptions: { input: {
       main: fileURLToPath(new URL('./index.html', import.meta.url)),
       admin: fileURLToPath(new URL('./admin.html', import.meta.url)),
+      answer: fileURLToPath(new URL('./answer.html', import.meta.url)),
     } },
   },
   server: {

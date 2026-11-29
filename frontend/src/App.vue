@@ -3,6 +3,9 @@
     <PlasmaCanvas :dim="!['home', 'create'].includes(app.current)" />
 
     <div v-if="app.booting && !app.user" class="boot" role="status"><Sticker name="art" :size="96" glow glow-color="--plasma-2" /></div>
+    <div v-else-if="shopLink && (app.current === 'shop' || (unauthorized && !app.user))" class="scroll">
+      <ShopItemView :item-id="shopLink.id" />
+    </div>
     <div v-else-if="app.bootError && !app.user" class="boot">
       <Sticker name="cry" :size="96" glow glow-color="--plasma-1" />
       <h3>{{ !unauthorized ? 'Нет соединения' : 'Откройте приложение из Telegram' }}</h3>
@@ -28,6 +31,7 @@
 <script>
 import { useApp } from './stores/app'
 import { tg } from './services/telegram'
+import { readShopLink } from './services/deeplink'
 import PlasmaCanvas from './components/PlasmaCanvas.vue'
 import BottomBar from './components/BottomBar.vue'
 import Toast from './components/Toast.vue'
@@ -41,11 +45,12 @@ import ProfileView from './views/ProfileView.vue'
 import HistoryView from './views/HistoryView.vue'
 import TopupView from './views/TopupView.vue'
 import PlansView from './views/PlansView.vue'
+import ShopItemView from './views/ShopItemView.vue'
 
 export default {
   name: 'App',
   components: {
-    PlasmaCanvas, BottomBar, Toast, FxLayer, Sticker, SheetHost,
+    PlasmaCanvas, BottomBar, Toast, FxLayer, Sticker, SheetHost, ShopItemView,
     home: HomeView, create: CreateView, gallery: GalleryView, profile: ProfileView,
     history: HistoryView, topup: TopupView, plans: PlansView,
   },
@@ -54,6 +59,7 @@ export default {
     app() { return useApp() },
     unauthorized() { return this.app.bootError?.status === 401 },
     browser() { return !tg.initData },
+    shopLink() { return readShopLink() },
   },
   watch: {
     'app.current'() { this.$nextTick(() => { if (this.$refs.scroll) this.$refs.scroll.scrollTop = 0 }) },

@@ -5,6 +5,7 @@
     <div class="calc">
       <div class="tgs-wrap" :style="{ transform: `scale(${0.85 + app.packIndex * 0.08})`, transition: 'transform 400ms var(--ease-pop)' }"><TgsPlayer name="token" :size="140" /></div>
       <div class="amount num"><Odometer :value="app.pack.tokens" /> токенов<small>Токены не сгорают</small></div>
+      <p v-if="String(app.pack.id) === app.linkedShopId && app.pack.name !== `${app.pack.tokens} токенов`">{{ app.pack.name }}</p>
       <div class="gets">
         <span class="glass">≈ {{ imgs }} картинок</span>
         <span class="glass">{{ vids }} {{ plural(vids, 'видео', 'видео', 'видео') }}</span>

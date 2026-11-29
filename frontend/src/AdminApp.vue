@@ -22,6 +22,7 @@
       <AdminView />
     </div>
 
+    <MediaViewer v-if="app.mediaPreview" :media="app.mediaPreview" @close="app.closeMediaPreview()" />
     <Toast />
   </div>
 </template>
@@ -32,24 +33,31 @@ import { api, ApiError, webLogin } from './services/api'
 import { tg } from './services/telegram'
 import { theme } from './services/theme'
 import Toast from './components/Toast.vue'
+import MediaViewer from './components/MediaViewer.vue'
 import Sticker from './components/Sticker.vue'
 import AdminView from './views/AdminView.vue'
 
 export default {
   name: 'AdminApp',
-  components: { Toast, Sticker, AdminView },
+  components: { Toast, Sticker, MediaViewer, AdminView },
   data: () => ({ state: 'loading', loginError: '', telegramLink: '' }),
   computed: {
     app() { return useApp() },
     browser() { return !tg.initData },
   },
+  watch: {
+    'app.mediaPreview'() { this.syncBack() },
+  },
   mounted() {
     this.app.standalone = true
     this.app.stack = ['admin']
-    tg.showBack(true, () => this.toApp())
+    this.syncBack()
     this.boot()
   },
   methods: {
+    syncBack() {
+      tg.showBack(true, () => this.app.mediaPreview ? this.app.closeMediaPreview() : this.toApp())
+    },
     async boot() {
       this.state = 'loading'
       try {

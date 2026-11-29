@@ -23,6 +23,7 @@
       <SheetHost />
     </template>
 
+    <MediaViewer v-if="app.mediaPreview" :media="app.mediaPreview" @close="app.closeMediaPreview()" />
     <Toast />
     <FxLayer />
   </div>
@@ -35,6 +36,7 @@ import { readShopLink } from './services/deeplink'
 import PlasmaCanvas from './components/PlasmaCanvas.vue'
 import BottomBar from './components/BottomBar.vue'
 import Toast from './components/Toast.vue'
+import MediaViewer from './components/MediaViewer.vue'
 import FxLayer from './components/FxLayer.vue'
 import Sticker from './components/Sticker.vue'
 import SheetHost from './sheets/SheetHost.vue'
@@ -50,7 +52,7 @@ import ShopItemView from './views/ShopItemView.vue'
 export default {
   name: 'App',
   components: {
-    PlasmaCanvas, BottomBar, Toast, FxLayer, Sticker, SheetHost, ShopItemView,
+    PlasmaCanvas, BottomBar, Toast, MediaViewer, FxLayer, Sticker, SheetHost, ShopItemView,
     home: HomeView, create: CreateView, gallery: GalleryView, profile: ProfileView,
     history: HistoryView, topup: TopupView, plans: PlansView,
   },
@@ -65,16 +67,17 @@ export default {
     'app.current'() { this.$nextTick(() => { if (this.$refs.scroll) this.$refs.scroll.scrollTop = 0 }) },
     'app.canGoBack': { immediate: true, handler() { this.syncBack() } },
     'app.sheet'() { this.syncBack() },
+    'app.mediaPreview'() { this.syncBack() },
   },
   mounted() {
     this.app.boot()
     tg.onVisible(() => { this.app.resumePayment(); this.app.refreshUser() })
     // keyboard: Esc goes back on screens that have no sheet open (sheets close themselves)
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !this.app.sheet && this.app.canGoBack) this.app.back() })
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !this.app.mediaPreview && !this.app.sheet && this.app.canGoBack) this.app.back() })
   },
   methods: {
     syncBack() {
-      tg.showBack(this.app.canGoBack || !!this.app.sheet, () => this.app.back())
+      tg.showBack(this.app.canGoBack || !!this.app.sheet || !!this.app.mediaPreview, () => this.app.back())
     },
   },
 }

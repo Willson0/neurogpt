@@ -38,6 +38,7 @@
                 <div v-if="f.cover_url" class="adm-cover-img">
                   <video v-if="videoExample(f)" :src="f.cover_url" controls playsinline preload="metadata" />
                   <img v-else :src="f.cover_url" alt="Текущий пример">
+                  <MediaExpandButton compact :fill="!videoExample(f)" @click="previewCover" />
                 </div>
                 <div class="adm-cover-side">
                   <p v-if="isGenerating(it)" class="adm-note" role="status">Генерируем пример…</p>
@@ -84,13 +85,14 @@
 import { adminApi, api, ApiError } from '../services/api'
 import { section, errorText } from './shared'
 import AdminExamplePicker from './AdminExamplePicker.vue'
+import MediaExpandButton from '../components/MediaExpandButton.vue'
 
 const local = (iso) => { if (!iso) return ''; const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16) }
 
 export default {
   name: 'AdminShowcase',
   mixins: [section],
-  components: { AdminExamplePicker },
+  components: { AdminExamplePicker, MediaExpandButton },
   props: { searchContext: { type: String, default: '' } },
   data: () => ({
     tabs: { photosets: 'Фото- и видеосеты', news: 'Новости' }, tab: 'photosets', items: { photosets: [], news: [] }, edit: null, f: {}, confirming: false, gen: { id: null }, picker: null, models: null, modelsLoading: false, bulk: { on: false, done: 0, total: 0, stop: false },
@@ -111,6 +113,14 @@ export default {
   },
   beforeUnmount() { this.bulk.stop = true; this.gone = true },
   methods: {
+    previewCover(event) {
+      event.currentTarget.parentElement.querySelector('video')?.pause()
+      this.app.openMediaPreview({
+        src: this.f.cover_url,
+        title: this.f.name || (this.videoExample(this.f) ? 'Видео-пример' : 'Пример пресета'),
+        video: this.videoExample(this.f),
+      })
+    },
     videoExample(item) { return item.kind === 'video' && /\.(mp4|webm|mov)(?:$|[?#])/i.test(item.cover_url || '') },
     load() {
       return this.fetch(async () => {

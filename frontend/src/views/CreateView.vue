@@ -6,7 +6,7 @@
     </div>
     <div v-if="gen" :style="gen.items.length > 1 ? 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-xs)' : ''">
       <ResultStage v-for="(it, i) in gen.items" :key="it.id" :item="it" :ar="gen.ar" :selected="gen.items.length > 1 && sel === i"
-                   @click="sel = i" @revealed="revealed[i] = true" />
+                   :compact-preview="gen.items.length > 1" @preview="preview(it, i)" @click="sel = i" @revealed="revealed[i] = true" />
     </div>
     <div v-if="showActions" class="actions-wrap" style="display:grid;gap:var(--space-md)">
       <div class="actions">
@@ -72,11 +72,18 @@ export default {
   },
   methods: {
     tok,
+    preview(item, index) {
+      this.sel = index
+      this.app.openMediaPreview({ src: item.result_url, title: 'Результат генерации', filename: this.resultFilename(item) })
+    },
+    resultFilename(item) {
+      return `neurogpt-${item.id}.${item.result_url.split('.').pop().split('?')[0]}`
+    },
     download() {
       tg.haptic('light')
       const url = this.current.result_url
       if (!url) return
-      tg.download(url, `neurogpt-${this.current.id}.${url.split('.').pop().split('?')[0]}`)
+      tg.download(url, this.resultFilename(this.current))
       this.app.toast('Сохраняем на устройство')
     },
     story() {

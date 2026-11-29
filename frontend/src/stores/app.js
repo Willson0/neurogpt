@@ -53,6 +53,7 @@ export const useApp = defineStore('app', {
     standalone: false, // true on the admin page: no catalog to keep fresh there
     tab: 'home',
     sheet: null, // { name, props }
+    mediaPreview: null, // { src, title, video?, filename? }
     toastState: null, // { id, text, sticker }
 
     // composer
@@ -227,6 +228,7 @@ export const useApp = defineStore('app', {
     goTab(id) { this.tab = id; this.stack = [id]; this.transition = 'in-fade'; tg.haptic('selection') },
     push(id) { this.stack.push(id); this.transition = 'in-push'; tg.haptic('light') },
     back() {
+      if (this.mediaPreview) return this.closeMediaPreview()
       if (this.sheet) return this.closeSheet()
       if (this.stack.length > 1) {
         this.stack.pop()
@@ -238,6 +240,11 @@ export const useApp = defineStore('app', {
     // ---------- sheets & toast ----------
     openSheet(name, props = {}) { this.sheet = { name, props } },
     closeSheet() { this.sheet = null },
+    openMediaPreview(media) {
+      tg.haptic('selection')
+      this.mediaPreview = media
+    },
+    closeMediaPreview() { this.mediaPreview = null },
     toast(text, sticker = null) { this.toastState = { id: Date.now() + Math.random(), text, sticker } },
     kick(v) { this.plasma.target = Math.min(1.25, Math.max(this.plasma.target, v)) },
 

@@ -61,6 +61,7 @@ export default {
     /** What the primary/secondary action is on the current screen, or null when there is none. */
     foot() {
       const a = this.app
+      if (a.mediaPreview) return null
       const id = a.current
       if (id === 'create' && a.gen) {
         const g = a.gen

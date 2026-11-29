@@ -67,7 +67,7 @@ export const tg = {
     }, { passive: true })
     // a drag that starts outside any scroll area must not move the page at all
     document.addEventListener('touchmove', (e) => {
-      if (!e.target.closest?.('.scroll, .sheet, .trends, .filters, textarea, input')) e.preventDefault()
+      if (!e.target.closest?.('.scroll, .sheet, .trends, .filters, .media-viewer-viewport, textarea, input')) e.preventDefault()
     }, { passive: false })
   },
 

@@ -1,6 +1,7 @@
 <template>
   <div :class="['stage', done ? 'done' : '']" :style="{ '--ar': ar, ...(selected ? { outline: '2px solid var(--color-accent)', outlineOffset: '2px' } : {}) }">
     <canvas ref="cv" role="img" aria-label="Результат генерации" />
+    <MediaExpandButton v-if="done && item.result_url && !isVideo && !isSong" fill :compact="compactPreview" @click.stop="$emit('preview')" />
     <video v-if="isVideo && done" :src="item.result_url" class="vid" autoplay loop muted playsinline controls style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" />
     <audio v-if="isSong && done" :src="item.result_url" class="aud" controls preload="metadata" style="position:absolute;left:var(--space-sm);right:var(--space-sm);bottom:var(--space-sm);width:calc(100% - 2 * var(--space-sm))" />
     <span v-if="!done && !failed" class="scan" />
@@ -10,12 +11,14 @@
 
 <script>
 import { reduceMotion } from '../services/format'
+import MediaExpandButton from './MediaExpandButton.vue'
 
 // A calm aurora that resolves into the real result: the waiting state and the reveal in one canvas.
 export default {
   name: 'ResultStage',
-  props: { item: { type: Object, required: true }, ar: { type: Number, default: 1 }, selected: Boolean },
-  emits: ['revealed'],
+  components: { MediaExpandButton },
+  props: { item: { type: Object, required: true }, ar: { type: Number, default: 1 }, selected: Boolean, compactPreview: Boolean },
+  emits: ['revealed', 'preview'],
   data: () => ({ done: false, raf: 0, img: null, t0: 0, revealStart: 0, now: Date.now() }),
   computed: {
     failed() { return ['failed', 'cancelled'].includes(this.item.status) },

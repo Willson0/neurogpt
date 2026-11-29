@@ -282,18 +282,20 @@ class AdminTest extends TestCase
     {
         $user = $this->user(9, 10);
         $this->admin()->getJson('/api/admin/users?q=9')->assertOk()->assertJsonPath('summary.total', 1)->assertJsonPath('data.0.balance', 10);
-        $this->admin()->postJson("/api/admin/users/{$user->id}/balance", ['amount' => 500, 'comment' => 'Подарок'])->assertOk()->assertJsonPath('data.balance', 510)->assertJsonPath('notified', true);
+        $this->admin()->postJson("/api/admin/users/{$user->id}/balance", ['amount' => 500, 'comment' => 'Спасибо <3 & удачи!'])->assertOk()->assertJsonPath('data.balance', 510)->assertJsonPath('notified', true);
         $this->admin()->postJson("/api/admin/users/{$user->id}/balance", ['amount' => -10])->assertOk()->assertJsonPath('data.balance', 500)->assertJsonPath('notified', true);
         $this->admin()->postJson("/api/admin/users/{$user->id}/balance", ['amount' => -9999])->assertStatus(422);
         $this->assertSame(500, $user->refresh()->balance);
         $notifications = Http::recorded(fn ($request) => str_ends_with($request->url(), '/sendMessage') && $request['chat_id'] === $user->id)->values();
         $this->assertCount(2, $notifications);
         $this->assertSame('HTML', $notifications[0][0]['parse_mode']);
-        $this->assertStringContainsString('<b>+500</b>', $notifications[0][0]['text']);
-        $this->assertStringContainsString('<b>510</b>', $notifications[0][0]['text']);
-        $this->assertStringNotContainsString('Подарок', $notifications[0][0]['text']);
-        $this->assertStringContainsString('<b>−10</b>', $notifications[1][0]['text']);
-        $this->assertStringContainsString('<b>500</b>', $notifications[1][0]['text']);
+        $this->assertStringContainsString('💝 <b>Подарок от администратора</b>', $notifications[0][0]['text']);
+        $this->assertStringContainsString('<b>500 токенов</b>', $notifications[0][0]['text']);
+        $this->assertStringContainsString('<blockquote>Спасибо &lt;3 &amp; удачи!</blockquote>', $notifications[0][0]['text']);
+        $this->assertStringContainsString('Ваш баланс — <b>510 токенов</b>', $notifications[0][0]['text']);
+        $this->assertStringContainsString('Администратор списал <b>10 токенов</b>', $notifications[1][0]['text']);
+        $this->assertStringContainsString('Ваш баланс — <b>500 токенов</b>', $notifications[1][0]['text']);
+        $this->assertStringNotContainsString('<blockquote>', $notifications[1][0]['text']);
         $this->assertSame(2, $user->transactions()->whereIn('title', ['Начисление от администрации', 'Списание администрацией'])->count());
 
         ShopItem::create(['active' => true, 'text_name' => 'Клуб', 'category' => 'sub', 'item' => 'club', 'amount' => 45, 'price' => 749]);
@@ -339,6 +341,16 @@ class AdminTest extends TestCase
         $this->admin()->deleteJson('/api/admin/admins/42')->assertOk()->assertJsonCount(2, 'data');
         $this->as(42)->getJson('/api/admin/stats')->assertStatus(403);
         $this->as(42)->getJson('/api/me')->assertJsonPath('is_admin', false);
+    }
+
+    public function test_balance_change_can_skip_telegram_notification(): void
+    {
+        $user = $this->user(9, 10);
+        $this->partialMock(Bot::class)->shouldNotReceive('sendMessage');
+
+        $this->admin()->postJson("/api/admin/users/{$user->id}/balance", ['amount' => 1, 'notify' => false, 'comment' => 'Только в истории'])
+            ->assertOk()->assertJsonPath('data.balance', 11)->assertJsonPath('notified', null);
+        $this->assertSame('Только в истории', $user->transactions()->latest('id')->firstOrFail()->details);
     }
 
     public function test_balance_change_succeeds_if_bot_delivery_fails(): void

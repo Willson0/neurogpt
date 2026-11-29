@@ -92,6 +92,7 @@ class UsersController extends Controller
         $data = $request->validate([
             'amount' => ['required', 'integer', 'not_in:0', 'between:-100000000,100000000'],
             'comment' => ['nullable', 'string', 'max:120'],
+            'notify' => ['sometimes', 'boolean'],
         ]);
         try {
             $entry = $data['amount'] > 0
@@ -101,20 +102,36 @@ class UsersController extends Controller
             throw ValidationException::withMessages(['amount' => 'На балансе меньше токенов']);
         }
 
-        $added = $entry->amount > 0;
-        $title = $added ? '🟢 <b>Токены начислены</b>' : '🟠 <b>Токены списаны</b>';
-        $amount = ($added ? '+' : '−').number_format(abs($entry->amount), 0, ',', ' ');
-        $balance = number_format($entry->balance_after, 0, ',', ' ');
-        $notified = $bot->sendMessage(
-            $user->telegram_id,
-            "$title\n\nИзменение баланса <b>$amount</b>\nДоступно токенов <b>$balance</b>",
-            ['parse_mode' => 'HTML'],
-        ) !== null;
+        $notified = null;
+        if ($data['notify'] ?? true) {
+            $amount = $this->tokenAmount(abs($entry->amount));
+            $balance = $this->tokenAmount($entry->balance_after);
+            $text = $entry->amount > 0
+                ? "💝 <b>Подарок от администратора</b>\n\nМы зачислили вам <b>$amount</b>."
+                : "🪙 <b>Списание токенов</b>\n\nАдминистратор списал <b>$amount</b> с вашего баланса.";
+            if (filled($entry->details)) {
+                $text .= "\n\n<blockquote>".e($entry->details).'</blockquote>';
+            }
+            $text .= "\n\nВаш баланс — <b>$balance</b>.";
+            $notified = $bot->sendMessage($user->telegram_id, $text, ['parse_mode' => 'HTML']) !== null;
+        }
 
         return response()->json([
             'data' => $this->user($user->refresh()->loadCount(['generations as created' => fn ($g) => $g->where('status', 'done')])),
             'notified' => $notified,
         ]);
+    }
+
+    private function tokenAmount(int $amount): string
+    {
+        $word = match (true) {
+            $amount % 100 >= 11 && $amount % 100 <= 14 => 'токенов',
+            $amount % 10 === 1 => 'токен',
+            $amount % 10 >= 2 && $amount % 10 <= 4 => 'токена',
+            default => 'токенов',
+        };
+
+        return number_format($amount, 0, ',', ' ').' '.$word;
     }
 
     // ---------- admins ----------

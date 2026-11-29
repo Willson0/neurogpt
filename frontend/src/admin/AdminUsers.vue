@@ -35,8 +35,15 @@
             <span class="ctl-label">Баланс</span>
             <div class="adm-line">
               <label class="adm-f">Токенов<input v-model.number="amount" type="number" min="1" required></label>
-              <label class="adm-f" style="grid-column:span 2">Комментарий в истории<input v-model.trim="comment" maxlength="120" placeholder="Необязательно"></label>
+              <label class="adm-f" style="grid-column:span 2">
+                {{ notifyBalance ? 'Сообщение пользователю' : 'Комментарий в истории' }}
+                <input v-model.trim="comment" maxlength="120" placeholder="Необязательно">
+              </label>
             </div>
+            <label class="adm-check">
+              <input v-model="notifyBalance" type="checkbox" role="switch" :disabled="busy">
+              Отправить уведомление в Telegram
+            </label>
             <div class="adm-actions"><button type="button" class="adm-btn sm" :disabled="busy || !(amount > 0)" @click="balance(u, 1)">Начислить</button><button type="button" class="adm-btn soft sm" :disabled="busy || !(amount > 0)" @click="balance(u, -1)">Списать</button></div>
           </form>
           <form class="adm-sub" @submit.prevent="setPlan(u)">
@@ -89,7 +96,7 @@ export default {
   emits: ['content', 'payments'],
   data() { return {
     tabs: { users: 'Пользователи', admins: 'Администраторы' }, tab: this.searchContext === 'admins' ? 'admins' : 'users', plans: {},
-    q: this.initialQuery.slice(0, 64), filter: '', items: [], next: null, total: 0, edit: null, amount: 100, comment: '', plan: 'free', days: '', seq: 0, canManage: false, newAdmin: '', confirmAdmin: null,
+    q: this.initialQuery.slice(0, 64), filter: '', items: [], next: null, total: 0, edit: null, amount: 100, comment: '', notifyBalance: true, plan: 'free', days: '', seq: 0, canManage: false, newAdmin: '', confirmAdmin: null,
   } },
   async mounted() {
     await this.reload()
@@ -115,14 +122,15 @@ export default {
       this.days = ''
       this.amount = 100
       this.comment = ''
+      this.notifyBalance = true
     },
     replace(old, fresh) { const i = this.items.indexOf(old); this.items.splice(i, 1, fresh); this.edit = this.items[i]; if (fresh.id === this.app.user.id) this.app.refreshUser() },
     balance(u, sign) {
       return this.run(async () => {
-        const result = await adminApi.balance(u.id, sign * this.amount, this.comment || null)
+        const result = await adminApi.balance(u.id, sign * this.amount, this.comment || null, this.notifyBalance)
         this.replace(u, result.data)
         const status = sign > 0 ? 'Токены начислены' : 'Токены списаны'
-        this.app.toast(result.notified ? status : status + '. Уведомление не доставлено')
+        this.app.toast(result.notified === false ? status + '. Уведомление не доставлено' : status)
       })
     },
     setPlan(u) { return this.run(async () => { this.replace(u, (await adminApi.update('users', u.id, { plan: this.plan, plan_days: this.plan === 'free' ? null : this.days })).data) }, 'Подписка обновлена') },

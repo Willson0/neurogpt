@@ -134,5 +134,5 @@ export const adminApi = {
   saveYookassa: (body) => request('PUT', '/admin/yookassa', { json: body }),
   checkYookassa: () => request('POST', '/admin/yookassa/check'),
   syncPayment: (id) => request('POST', `/admin/payments/${id}/sync`),
-  balance: (id, amount, comment) => request('POST', `/admin/users/${id}/balance`, { json: { amount, comment } }),
+  balance: (id, amount, comment, notify) => request('POST', `/admin/users/${id}/balance`, { json: { amount, comment, notify } }),
 }

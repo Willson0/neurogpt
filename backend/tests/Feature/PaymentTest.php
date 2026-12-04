@@ -285,6 +285,7 @@ class PaymentTest extends TestCase
 
     public function test_renewal_skips_absent_offers_and_restores_access_on_success(): void
     {
+        $this->fakeTelegram();
         $this->freezeTime(function (Carbon $now) {
             config(['neurogpt.yookassa.auto_renewal' => true]);
             $user = $this->user(1, 0);
@@ -334,6 +335,10 @@ class PaymentTest extends TestCase
             $this->assertSame('pro', $user->refresh()->activePlan());
             $this->assertSame(now()->addDays(7)->timestamp, $user->plan_expires_at->timestamp);
             $this->assertTrue(BotPayment::where('payment_id', 'renew-3')->firstOrFail()->is_autopayment);
+            $messages = Http::recorded(fn ($request) => str_ends_with($request->url(), '/sendMessage'))->values();
+            $this->assertCount(2, $messages);
+            $this->assertStringContainsString('Подписка <b>PRO</b> активирована.', $messages[0][0]['text']);
+            $this->assertStringContainsString('Подписка <b>PRO</b> продлена.', $messages[1][0]['text']);
             $this->as(1)->deleteJson('/api/payments/renewal')->assertOk()->assertJsonPath('user.auto_renewal', false);
             $this->travel(7)->days();
             $this->artisan('payments:renew')->assertSuccessful();
@@ -343,6 +348,7 @@ class PaymentTest extends TestCase
 
     public function test_a_renewal_with_an_unknown_outcome_reuses_the_same_request(): void
     {
+        $this->fakeTelegram();
         config(['neurogpt.yookassa.auto_renewal' => true]);
         $user = $this->user(1, 0);
         $offer = ShopItem::create([

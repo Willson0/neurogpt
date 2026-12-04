@@ -21,7 +21,7 @@
           <label class="adm-check"><input v-model="v.features.songs" type="checkbox">Вкладка «Песня» включена</label>
           <label class="adm-check"><input v-model="v['providers.kie.translate']" type="checkbox">Переводить промпты видео на английский</label>
           <label class="adm-f">Ссылка на поддержку<input v-model.trim="v['telegram.support_url']" type="url" placeholder="https://t.me/your_support" maxlength="255"></label>
-          <label class="adm-f">Текстовая модель (улучшение и перевод промптов)<input v-model.trim="v['providers.openai.text_model']" required maxlength="120"></label>
+          <label class="adm-f">Текстовая модель Hydra (улучшение и перевод промптов)<input v-model.trim="v['providers.openai.text_model']" required maxlength="120"></label>
           <label class="adm-f">Модель картинок по умолчанию для новых инструментов<input v-model.trim="v['providers.openai.image_model']" required maxlength="120"></label>
         </div>
         <p class="adm-note">Ключи API и токен бота остаются в файле .env на сервере: через админку они не меняются и не показываются. ЮKassa настраивается в разделе «Платежи и ЮKassa».</p>

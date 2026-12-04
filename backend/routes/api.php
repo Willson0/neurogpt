@@ -77,6 +77,7 @@ Route::middleware(['throttle:guard', TelegramAuth::class, AdminOnly::class, 'thr
 
     Route::get('stats', [UsersController::class, 'stats']);
     Route::get('provider-events', [ProviderEventsController::class, 'index']);
+    Route::get('provider-events/{source}/{id}', [ProviderEventsController::class, 'show'])->whereIn('source', ['api', 'bot'])->whereNumber('id');
 
     Route::get('settings', [SettingsController::class, 'show']);
     Route::put('settings', [SettingsController::class, 'update']);

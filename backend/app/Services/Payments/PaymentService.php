@@ -2,6 +2,7 @@
 
 namespace App\Services\Payments;
 
+use App\Jobs\NotifyYooKassaPayment;
 use App\Models\Bot\ShopItem;
 use App\Models\Payment;
 use App\Models\User;
@@ -329,6 +330,13 @@ class PaymentService
                 $this->fulfil($locked, 'ЮKassa', $remote['payment_method'] ?? []);
                 $locked->update(['status' => 'succeeded', 'credited_at' => now(), 'raw' => $remote]);
                 $this->botSync->mirrorPayment($locked);
+                DB::afterCommit(function () use ($locked) {
+                    try {
+                        NotifyYooKassaPayment::dispatch($locked->id);
+                    } catch (Throwable $e) {
+                        Log::warning('YooKassa notification could not be dispatched', ['payment' => $locked->id, 'exception' => $e::class]);
+                    }
+                });
             } elseif ($status === 'canceled' && $locked->status === 'pending') {
                 $locked->update([
                     'status' => 'canceled',

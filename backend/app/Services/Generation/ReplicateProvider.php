@@ -49,7 +49,7 @@ class ReplicateProvider implements Provider
         }
 
         $created = ProviderJournal::request('replicate', 'submit',
-            fn () => $this->http()->post('/predictions', ['version' => $model->provider_model, 'input' => $input]),
+            $this->http(), fn ($http) => $http->post('/predictions', ['version' => $model->provider_model, 'input' => $input]),
             $model, $generation)->throw()->json();
 
         $deadline = time() + (int) config('neurogpt.providers.replicate.timeout');
@@ -60,7 +60,7 @@ class ReplicateProvider implements Provider
             }
             sleep(3);
             $prediction = ProviderJournal::request('replicate', 'poll',
-                fn () => $this->http()->get('/predictions/'.$created['id']), $model, $generation)->throw()->json();
+                $this->http(), fn ($http) => $http->get('/predictions/'.$created['id']), $model, $generation)->throw()->json();
         }
 
         if ($prediction['status'] !== 'succeeded') {
@@ -75,7 +75,7 @@ class ReplicateProvider implements Provider
         $path = parse_url($url, PHP_URL_PATH) ?: '';
         $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)) ?: ($model->kind === 'video' ? 'mp4' : ($model->kind === 'song' ? 'mp3' : 'png'));
 
-        $response = ProviderJournal::request('replicate', 'download', fn () => Http::timeout(120)->get($url), $model, $generation);
+        $response = ProviderJournal::request('replicate', 'download', Http::timeout(120), fn ($http) => $http->get($url), $model, $generation);
 
         return new MediaResult($response->throw()->body(), $ext);
     }

@@ -28,7 +28,7 @@ class BootstrapController extends Controller
         return response()->json([
             'user' => new UserResource($user),
             'models' => $models->groupBy('kind')->map(fn ($list) => $list->map(fn (AiModel $m) => [
-                'id' => $m->slug, 'name' => $m->name, 'hint' => $m->hint, 'price' => $m->price,
+                'id' => $m->slug, 'catalog_id' => $m->id, 'name' => $m->name, 'hint' => $m->hint, 'price' => $m->price,
                 'badge' => $m->badge, 'fast' => $m->is_fast, 'min_plan' => $m->min_plan, 'is_sub' => $m->min_plan !== 'free',
                 'bot_model' => $m->bot_model_id !== null,
                 ...($m->kind === 'video' ? [
@@ -44,6 +44,7 @@ class BootstrapController extends Controller
                 'id' => $p->id, 'kind' => $p->kind, 'name' => $p->name, 'description' => $p->description,
                 'cover_url' => $p->cover_url, 'seed' => $p->seed, 'palette' => $p->palette,
                 'trending' => $p->is_trending, 'trend_hint' => $p->trend_hint,
+                'model_id' => $p->model_id, 'price' => $p->price,
             ])->values(),
             'news' => News::visible()->get(['id', 'title', 'subtitle', 'sticker', 'style', 'action']),
             'packs' => PaymentService::tokenOffers(),

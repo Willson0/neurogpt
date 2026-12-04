@@ -270,6 +270,8 @@ class CatalogController extends Controller
             'name' => [$creating ? 'required' : 'sometimes', 'string', 'max:120'],
             'description' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'prompt' => [$creating ? 'required' : 'sometimes', 'string', 'max:6000'],
+            'model_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'price' => ['sometimes', 'nullable', 'integer', 'between:0,1000000'],
             'cover_url' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:#^(https://|/storage/)#'],
             'seed' => ['sometimes', 'integer', 'between:0,100000'],
             'palette' => ['sometimes', 'integer', 'between:0,4'],
@@ -280,6 +282,12 @@ class CatalogController extends Controller
         ]);
         if ($creating) {
             $data += $request->validate(['kind' => ['sometimes', Rule::in(['image', 'video'])]]);
+        }
+        $kind = $photoset?->kind ?? $data['kind'] ?? 'image';
+        $modelId = $data['model_id'] ?? null;
+        if ($modelId !== null && (int) $modelId !== $photoset?->model_id
+            && ! AiModel::active()->where('kind', $kind)->where('driver', '!=', 'unavailable')->whereKey($modelId)->exists()) {
+            throw ValidationException::withMessages(['model_id' => 'Выберите доступную модель для этого типа пресета']);
         }
         $photoset ??= new Photoset(['sort' => (int) Photoset::max('sort') + 1]);
         $photoset->fill($data + ['edited_at' => now()])->save();
@@ -351,7 +359,7 @@ class CatalogController extends Controller
 
     private function photoset(Photoset $p): array
     {
-        return $p->only(['id', 'kind', 'name', 'description', 'prompt', 'cover_url', 'seed', 'palette', 'is_trending', 'trend_hint', 'sort', 'is_active', 'prompt_id']);
+        return $p->only(['id', 'kind', 'name', 'description', 'prompt', 'cover_url', 'seed', 'palette', 'is_trending', 'trend_hint', 'sort', 'is_active', 'prompt_id', 'model_id', 'price']);
     }
 
     // ---------- news cards ----------

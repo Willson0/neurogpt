@@ -234,16 +234,17 @@ svg { display: block; flex-shrink: 0; }
 .dock button.pop .ic { animation: tabpop 360ms var(--ease-pop); }
 @keyframes tabpop { 0% { transform: scale(0.7) rotate(-10deg); } 100% { transform: none; } }
 .cta { position: relative; flex: 1; min-width: 0; height: 60px; border: 0; border-radius: var(--radius-pill); background: var(--color-cta); color: var(--color-cta-ink); font-weight: 600; font-size: var(--text-body); overflow: hidden; clip-path: inset(0 0 0 calc(100% - 60px) round 30px); transition: clip-path 420ms var(--ease-out), transform var(--dur-micro) var(--ease-out); display: grid; grid-template-columns: 60px minmax(0, 1fr); align-items: center; }
-.cta.open { clip-path: inset(0 0 0 0 round 30px); grid-template-columns: minmax(0, 1fr); padding-inline: var(--space-sm); }
-.cta .lbl.short { font-size: var(--text-2); }
+.cta.open { clip-path: inset(0 0 0 0 round 30px); grid-template-columns: minmax(0, 1fr); padding-inline: clamp(5px, 2vw, var(--space-sm)); }
+.cta:disabled { opacity: 0.65; cursor: progress; }
+.cta .lbl.short { font-size: clamp(0.8125rem, 3.6vw, var(--text-2)); }
 .cta:active { transform: scale(0.97); }
 .cta .fab { position: absolute; right: 0; top: 0; width: 60px; height: 60px; display: grid; place-items: center; transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-long) var(--ease-pop); }
 .cta .fab svg { width: 26px; height: 26px; }
 .js .cta.open .fab { opacity: 0; transform: rotate(90deg) scale(0.5); }
-.js .cta .lbl { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-xs); opacity: 0; transform: translateX(20px); transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-long) var(--ease-out); white-space: nowrap; }
+.js .cta .lbl { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3xs) var(--space-xs); min-width: 0; opacity: 0; transform: translateX(20px); transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-long) var(--ease-out); text-align: center; font-size: clamp(0.875rem, 4vw, var(--text-body)); line-height: 1.15; }
 .js .cta.open .lbl { opacity: 1; transform: none; }
-.price { display: inline-flex; align-items: center; gap: var(--space-3xs); padding: var(--space-3xs) var(--space-xs) var(--space-3xs) var(--space-2xs); border-radius: var(--radius-pill); background: color-mix(in oklab, var(--color-cta-ink) 10%, transparent); font-size: var(--text-2); }
-.price .token { width: 18px; height: 18px; }
+.price { display: inline-flex; align-items: center; gap: var(--space-3xs); padding: var(--space-3xs) clamp(4px, 1.5vw, var(--space-xs)) var(--space-3xs) var(--space-2xs); border-radius: var(--radius-pill); background: color-mix(in oklab, var(--color-cta-ink) 10%, transparent); font-size: clamp(0.75rem, 3.5vw, var(--text-2)); white-space: nowrap; }
+.price .token { width: clamp(14px, 4vw, 18px); height: clamp(14px, 4vw, 18px); }
 .cta.burst { animation: ctaburst 380ms var(--ease-out); }
 @keyframes ctaburst { 40% { transform: scale(0.94); } }
 .footbar { display: grid; gap: var(--space-2xs); transition: transform var(--dur-long) var(--ease-out), opacity var(--dur-short) var(--ease-out); }

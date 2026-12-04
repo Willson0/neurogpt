@@ -26,7 +26,7 @@
       <button v-for="(ps, k) in sets" :key="ps.id" type="button" class="pset" :class="{ 'pset-text': !ps.cover_url }" :style="{ '--i': k }" @click="open(ps)">
         <video v-if="videoExample(ps)" :src="ps.cover_url" class="pset-video" muted playsinline preload="metadata" />
         <img v-else-if="ps.cover_url" :src="ps.cover_url" alt="" loading="lazy">
-        <span class="pset-price"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ price }}</span>
+        <span class="pset-price"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ price(ps) }}</span>
         <span><b>{{ ps.name }}</b></span>
       </button>
     </div>
@@ -46,9 +46,15 @@ export default {
   computed: {
     app() { return useApp() },
     sets() { return this.app.photosets.filter(ps => (ps.kind || 'image') === this.kind) },
-    price() { const model = this.app.models[this.kind].find(m => m.id === this.app.modelSel[this.kind]) || this.app.models[this.kind][0]; return model?.durations?.[0]?.price ?? model?.price ?? '—' },
   },
-  methods: { videoExample(ps) { return ps.kind === 'video' && /\.(mp4|webm|mov)(?:$|[?#])/i.test(ps.cover_url || '') }, open(ps) { tg.haptic('light'); this.app.openSheet('photoset', { id: ps.id }) } },
+  methods: {
+    price(ps) {
+      const model = this.app.modelForSet(ps)
+      return model ? this.app.priceForSet(ps, model) : '—'
+    },
+    videoExample(ps) { return ps.kind === 'video' && /\.(mp4|webm|mov)(?:$|[?#])/i.test(ps.cover_url || '') },
+    open(ps) { tg.haptic('light'); this.app.openSheet('photoset', { id: ps.id }) },
+  },
 }
 </script>
 

@@ -79,6 +79,31 @@ class SetsAndAnalyticsTest extends TestCase
         $this->assertStringEndsWith('.mp4', $url);
     }
 
+    public function test_each_set_enforces_its_own_model_and_price(): void
+    {
+        $image = AiModel::active()->where('kind', 'image')->firstOrFail();
+        $video = AiModel::active()->where('kind', 'video')->firstOrFail();
+        $make = fn ($kind, $model, $price) => $this->admin()->postJson('/api/admin/photosets', [
+            'kind' => $kind, 'name' => "Set $kind", 'prompt' => 'Portrait', 'model_id' => $model->id, 'price' => $price,
+        ]);
+        $make('video', $image, 10)->assertUnprocessable()->assertJsonValidationErrors('model_id');
+        $photoSet = $make('image', $image, 0)->assertCreated()->assertJsonPath('data.price', 0)->json('data.id');
+        $videoSet = $make('video', $video, 17)->assertCreated()->assertJsonPath('data.model_id', $video->id)->json('data.id');
+        $user = $this->user(5, 1000);
+        $this->as(5)->patchJson("/api/admin/photosets/$videoSet", ['price' => 1])->assertForbidden();
+        foreach ([['image', $photoSet, $image, 0], ['video', $videoSet, $video, 17]] as [$kind, $id, $model, $price]) {
+            $generation = $this->as(5)->post('/api/generations', [
+                'kind' => $kind, 'photoset_id' => $id, 'model' => 'different-model',
+                'duration' => $kind === 'video' ? (int) array_key_last($video->durations()) : null,
+                'file' => UploadedFile::fake()->image('me.jpg', 300, 300),
+            ])->assertCreated()->assertJsonPath('data.0.cost', $price)->json('data.0.id');
+            $this->assertSame($model->id, Generation::findOrFail($generation)->ai_model_id);
+        }
+        $this->assertSame(983, $user->refresh()->balance);
+        $this->admin()->patchJson("/api/admin/photosets/$videoSet", ['model_id' => null, 'price' => null])
+            ->assertOk()->assertJsonPath('data.price', null)->assertJsonPath('data.model_id', null);
+    }
+
     public function test_bot_prompt_with_a_video_model_becomes_a_video_set(): void
     {
         BotModel::create(['type' => 'video', 'price' => 50, 'name' => 'veo3', 'text_name' => 'Veo 3', 'tag' => '', 'params' => (object) []]);

@@ -11,7 +11,7 @@
         <button v-if="!bulk.on" type="button" class="adm-btn sm" :disabled="!!gen.id || busy" @click="pickExample(null)">Сгенерировать для всех</button>
         <button v-else type="button" class="adm-btn soft sm" :disabled="bulk.stop" @click="bulk.stop = true">Остановить</button>
       </div>
-      <AdminExamplePicker v-if="picker && !picker.id" v-model="picker.model" :models="exampleModels" :loading="modelsLoading"
+      <AdminExamplePicker v-if="picker && !picker.id" v-model="picker.model" :models="exampleModels"
                           @generate="launchExample" @cancel="picker = null" />
     </div>
     <div v-if="loading" class="spinner-row">Загружаем…</div>
@@ -27,9 +27,21 @@
         </button>
         <form v-if="edit === it" class="adm-edit" @submit.prevent="save">
           <div v-if="tab === 'photosets'" class="adm-grid" data-admin-search-context="showcase-photos">
-            <label class="adm-f">Тип<select v-model="f.kind" :disabled="!!it.id"><option value="image">Фотосет</option><option value="video">Видеосет</option></select></label>
-            <label class="adm-f">Название<input v-model.trim="f.name" required maxlength="120"></label>
-            <label class="adm-f">Порядок<input v-model.number="f.sort" type="number" min="0"></label>
+            <div class="full set-basics">
+              <label class="adm-f">Тип<select v-model="f.kind" :disabled="!!it.id" @change="f.model_id = null"><option value="image">Фотосет</option><option value="video">Видеосет</option></select></label>
+              <label class="adm-f set-name">Название<input v-model.trim="f.name" required maxlength="120"></label>
+              <label class="adm-f">Порядок<input v-model.number="f.sort" type="number" min="0"></label>
+            </div>
+            <div class="full set-settings">
+              <label class="adm-f">Модель пресета
+                <select v-model="f.model_id">
+                  <option :value="null">Модель пользователя</option>
+                  <option v-if="f.model_id != null && !setModels.some(m => m.id === f.model_id)" :value="f.model_id">Сохранённая модель недоступна</option>
+                  <option v-for="m in setModels" :key="m.id" :value="m.id">{{ m.name }}</option>
+                </select>
+              </label>
+              <label class="adm-f">Цена запуска в токенах<input v-model.number="f.price" type="number" min="0" max="1000000" placeholder="По тарифу модели"></label>
+            </div>
             <label class="adm-f full">Описание для пользователя<textarea v-model.trim="f.description" maxlength="1000" rows="2" /></label>
             <label class="adm-f full">Промпт для модели<textarea v-model.trim="f.prompt" required maxlength="6000" rows="6" /></label>
             <div class="adm-f full">
@@ -51,7 +63,7 @@
                   <p class="adm-note">{{ it.id ? 'Пример создаётся по сохранённому промпту без списания токенов.' : 'Сохраните пресет, чтобы сгенерировать пример.' }}</p>
                 </div>
               </div>
-              <AdminExamplePicker v-if="picker && picker.id === it.id && it.id" v-model="picker.model" :models="exampleModels" :loading="modelsLoading"
+              <AdminExamplePicker v-if="picker && picker.id === it.id && it.id" v-model="picker.model" :models="exampleModels"
                                   :key="String(picker.withPhoto)" :with-photo="picker.withPhoto" @generate="launchExample" @cancel="picker = null" />
               <input v-model.trim="f.cover_url" class="adm-in" :disabled="isGenerating(it)" placeholder="Или ссылка https://…" maxlength="255" aria-label="Ссылка на пример">
             </div>
@@ -95,14 +107,13 @@ export default {
   components: { AdminExamplePicker, MediaExpandButton },
   props: { searchContext: { type: String, default: '' } },
   data: () => ({
-    tabs: { photosets: 'Фото- и видеосеты', news: 'Новости' }, tab: 'photosets', items: { photosets: [], news: [] }, edit: null, f: {}, confirming: false, gen: { id: null }, picker: null, models: null, modelsLoading: false, bulk: { on: false, done: 0, total: 0, stop: false },
+    tabs: { photosets: 'Фото- и видеосеты', news: 'Новости' }, tab: 'photosets', items: { photosets: [], news: [] }, edit: null, f: {}, confirming: false, gen: { id: null }, picker: null, models: [], bulk: { on: false, done: 0, total: 0, stop: false },
     stickers: ['art', 'coin', 'crown', 'cry', 'fire', 'gem', 'gift', 'heart', 'hourglass', 'hundred', 'magic', 'money', 'moneybag', 'party', 'robot', 'rocket', 'sleep', 'sparkles', 'star', 'starstruck', 'thinking', 'wave'],
   }),
   computed: {
     missing() { return this.items.photosets.filter((p) => p.id && p.is_active && p.kind === 'image' && !p.cover_url) },
-    exampleModels() {
-      return (this.models || []).filter((m) => m.kind === this.picker?.kind && m.is_active && m.driver !== 'unavailable')
-    },
+    setModels() { return this.modelsFor(this.f.kind) },
+    exampleModels() { return this.modelsFor(this.picker?.kind) },
   },
   async mounted() {
     if (['news', 'showcase-news'].includes(this.searchContext)) this.tab = 'news'
@@ -122,10 +133,12 @@ export default {
       })
     },
     videoExample(item) { return item.kind === 'video' && /\.(mp4|webm|mov)(?:$|[?#])/i.test(item.cover_url || '') },
+    modelsFor(kind) { return this.models.filter(m => m.kind === kind && m.is_active && m.driver !== 'unavailable') },
     load() {
       return this.fetch(async () => {
-        const [p, n] = await Promise.all([adminApi.list('photosets'), adminApi.list('news')])
+        const [p, n, models] = await Promise.all([adminApi.list('photosets'), adminApi.list('news'), adminApi.list('models')])
         this.items = { photosets: p.data, news: n.data }
+        this.models = models.data
       })
     },
     toggle(it) {
@@ -139,7 +152,7 @@ export default {
       this.cancel()
       const list = this.items[this.tab]
       const fresh = this.tab === 'photosets'
-        ? { id: null, kind: 'image', name: '', description: '', prompt: '', cover_url: '', is_trending: false, trend_hint: '', sort: (list.at(-1)?.sort ?? -1) + 1, is_active: false }
+        ? { id: null, kind: 'image', name: '', description: '', prompt: '', cover_url: '', model_id: null, price: null, is_trending: false, trend_hint: '', sort: (list.at(-1)?.sort ?? -1) + 1, is_active: false }
         : { id: null, title: '', subtitle: '', sticker: 'rocket', style: 'ember', action: null, sort: list.length, is_active: true, ends_at: null }
       this.toggle(fresh)
       this.items[this.tab].push(fresh)
@@ -164,16 +177,9 @@ export default {
     },
     isGenerating(it) { return !!it.kind && !!it.id && this.gen.id === it.id },
     async pickExample(it, withPhoto = false) {
-      this.picker = { id: it?.id, kind: it?.kind || 'image', model: '', withPhoto }
-      if (this.modelsLoading) return
-      if (!this.models) {
-        this.modelsLoading = true
-        try { this.models = (await adminApi.list('models')).data }
-        catch (e) {
-          this.picker = null
-          this.app.toast(errorText(e), 'cry')
-        } finally { this.modelsLoading = false }
-      }
+      const kind = it?.kind || 'image'
+      const model = this.modelsFor(kind).find(m => m.id === it?.model_id)?.slug || ''
+      this.picker = { id: it?.id, kind, model, withPhoto }
       await this.$nextTick()
       const group = this.$el.querySelector('.adm-example-picker')
       group?.scrollIntoView({ block: 'nearest' })
@@ -233,7 +239,11 @@ export default {
       const tab = this.tab
       const editing = this.edit
       const { id, ...body } = this.f
-      if (tab === 'photosets') { body.cover_url = body.cover_url || null; body.trend_hint = body.is_trending ? body.trend_hint || null : null }
+      if (tab === 'photosets') {
+        body.cover_url = body.cover_url || null
+        body.trend_hint = body.is_trending ? body.trend_hint || null : null
+        body.price = body.price === '' ? null : body.price
+      }
       else body.ends_at = body.ends_at ? new Date(body.ends_at).toISOString() : null
       await this.run(async () => {
         const r = id ? await adminApi.update(tab, id, body) : await adminApi.create(tab, body)
@@ -258,3 +268,14 @@ export default {
   },
 }
 </script>
+
+<style scoped>
+.set-basics, .set-settings { display: grid; gap: var(--space-sm); }
+.set-basics { grid-template-columns: minmax(110px, 1fr) minmax(0, 3fr) minmax(80px, 0.6fr); }
+.set-settings { grid-template-columns: minmax(0, 3fr) minmax(155px, 2fr); }
+@media (max-width: 600px) {
+  .set-basics { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .set-name { grid-column: 1 / -1; grid-row: 2; }
+  .set-settings { grid-template-columns: 1fr; }
+}
+</style>

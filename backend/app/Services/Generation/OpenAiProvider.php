@@ -22,9 +22,9 @@ class OpenAiProvider implements Provider
         return Http::withToken($cfg['api_key'])->baseUrl(rtrim($cfg['base_url'], '/'))->timeout($timeout ?? $cfg['timeout'])->connectTimeout(15)->acceptJson();
     }
 
-    public function chat(AiModel $model, array $messages, ?int $timeout = null, ?Generation $generation = null): string
+    public function chat(AiModel $model, array $messages, ?int $timeout = null, ?Generation $generation = null, string $operation = 'chat'): string
     {
-        $res = ProviderJournal::request('openai', 'chat', fn () => $this->http($timeout)->post('/chat/completions', [
+        $res = ProviderJournal::request('openai', $operation, $this->http($timeout), fn ($http) => $http->post('/chat/completions', [
             'model' => $model->provider_model,
             'messages' => $messages,
         ]), $model, $generation)->throw()->json();
@@ -78,7 +78,7 @@ class OpenAiProvider implements Provider
         if ($inputPath && config('neurogpt.providers.openai.image_edit') === 'image_url') {
             // Gateways such as HydraAI take the source picture as a data URI in a JSON field.
             $mime = mime_content_type($inputPath) ?: 'image/png';
-            $res = ProviderJournal::request('openai', 'image_edit', fn () => $this->http()->post('/images/generations', [
+            $res = ProviderJournal::request('openai', 'image_edit', $this->http(), fn ($http) => $http->post('/images/generations', [
                 'model' => $model->provider_model,
                 'prompt' => $prompt,
                 'size' => $size,
@@ -88,7 +88,7 @@ class OpenAiProvider implements Provider
             ]), $model, $generation)->throw()->json();
         } elseif ($inputPath) {
             // Photoset: the user's photo is the base of the edit.
-            $res = ProviderJournal::request('openai', 'image_edit', fn () => $this->http()->asMultipart()
+            $res = ProviderJournal::request('openai', 'image_edit', $this->http(), fn ($http) => $http->asMultipart()
                 ->attach('image', file_get_contents($inputPath), basename($inputPath))
                 ->post('/images/edits', [
                     ['name' => 'model', 'contents' => $model->provider_model],
@@ -96,7 +96,7 @@ class OpenAiProvider implements Provider
                     ['name' => 'size', 'contents' => $size],
                 ]), $model, $generation)->throw()->json();
         } else {
-            $res = ProviderJournal::request('openai', 'image', fn () => $this->http()->post('/images/generations', [
+            $res = ProviderJournal::request('openai', 'image', $this->http(), fn ($http) => $http->post('/images/generations', [
                 'model' => $model->provider_model,
                 'prompt' => $prompt,
                 'size' => $size,
@@ -127,7 +127,7 @@ class OpenAiProvider implements Provider
                 throw new RuntimeException('The provider returned an unsafe link');
             }
             $bytes = ProviderJournal::request('openai', 'download',
-                fn () => Http::timeout(60)->get($url), $model, $generation)->throw()->body();
+                Http::timeout(60), fn ($http) => $http->get($url), $model, $generation)->throw()->body();
         }
 
         if ($bytes !== null) {

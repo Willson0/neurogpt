@@ -47,8 +47,13 @@
           <svg class="ic-s" aria-hidden="true"><use href="#i-timer" /></svg><span>{{ app.durationOpt ? app.durationOpt.seconds : app.duration }} секунд</span>
         </button>
         <span class="grow" />
-        <button type="button" class="pill-btn hot" :disabled="app.improving" @click="improve"><svg class="ic-s" aria-hidden="true"><use href="#i-wand" /></svg>Улучшить</button>
+        <button type="button" class="pill-btn hot improve-btn" :disabled="app.improving" @click="app.improvePrompt()">
+          <span v-if="app.improving" class="improve-spinner" aria-hidden="true" />
+          <svg v-else class="ic-s" aria-hidden="true"><use href="#i-wand" /></svg>
+          {{ app.improving ? 'Улучшаем…' : 'Улучшить' }}
+        </button>
       </div>
+      <p class="improve-status" role="status"><span v-if="app.improving">Модель уточняет детали промпта</span></p>
     </div>
 
     <ul v-if="['image', 'video'].includes(app.mode)" class="list glass">
@@ -158,7 +163,6 @@ export default {
   },
   methods: {
     plural, tok,
-    improve(e) { this.app.improvePrompt() },
     pickRef(e) { const f = e.target.files[0]; e.target.value = ''; if (f) this.app.setRef(f) },
     onEnter(e) { if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.app.start() } },
     onPaste(e) {
@@ -176,3 +180,19 @@ export default {
   },
 }
 </script>
+
+<style scoped>
+.improve-btn:disabled { opacity: 1; cursor: progress; }
+.improve-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: improve-spin 0.8s linear infinite;
+}
+.improve-status { color: var(--color-muted); font-size: var(--text-cap); }
+.improve-status span { display: block; margin-top: 9px; text-align: right; }
+@keyframes improve-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .improve-spinner { animation: none; } }
+</style>

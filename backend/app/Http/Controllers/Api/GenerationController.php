@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Exceptions\InsufficientBalance;
 use App\Exceptions\ModelLocked;
+use App\Exceptions\ProviderUnavailable;
 use App\Exceptions\TooManyActive;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\GenerationResource;
@@ -160,16 +161,24 @@ class GenerationController extends Controller
     public function improve(Request $request, PromptService $prompts)
     {
         $data = $request->validate([
-            'prompt' => ['required', 'string', 'min:2', 'max:2000'],
+            'prompt' => ['required', 'string', 'min:2', 'max:4000'],
             'kind' => ['nullable', Rule::in(['image', 'video'])],
         ]);
 
         $key = 'improve:'.$request->user()->id.':'.now()->toDateString();
         Cache::add($key, 0, now()->endOfDay());
         if (Cache::increment($key) > (int) config('neurogpt.limits.improve_per_day')) {
+            Cache::decrement($key);
+
             return response()->json(['message' => 'Daily limit reached', 'code' => 'improve_limit'], 429);
         }
 
-        return response()->json(['prompt' => $prompts->improve($data['prompt'], $data['kind'] ?? 'image')]);
+        try {
+            return response()->json(['prompt' => $prompts->improve($data['prompt'], $data['kind'] ?? 'image')]);
+        } catch (ProviderUnavailable $e) {
+            Cache::decrement($key);
+
+            return response()->json(['message' => $e->getMessage(), 'code' => 'improve_unavailable'], 503);
+        }
     }
 }

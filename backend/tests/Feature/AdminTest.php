@@ -43,7 +43,8 @@ class AdminTest extends TestCase
         $this->assertGreaterThan(25, $routes->count());
 
         foreach ($routes as $route) {
-            $uri = '/'.preg_replace('/\{[A-Za-z]+\}/', '1', strtr($route->uri(), ['{type}' => 'percent', '{provider}' => 'hydra']));
+            $params = ['{type}' => 'percent', '{provider}' => 'hydra', '{source}' => 'api'];
+            $uri = '/'.preg_replace('/\{[A-Za-z]+\}/', '1', strtr($route->uri(), $params));
             $method = $route->methods()[0];
             $this->as(1)->json($method, $uri)->assertStatus(403);
             $this->flushHeaders()->json($method, $uri, [], ['Accept' => 'application/json'])->assertStatus(401);

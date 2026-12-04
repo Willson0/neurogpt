@@ -115,7 +115,7 @@ class KieProvider implements AsyncProvider, Provider
     private function create(array $payload, Generation $generation): array
     {
         $res = ProviderJournal::request('kie', 'submit',
-            fn () => $this->http()->post($this->url('/api/v1/jobs/createTask'), $payload), generation: $generation);
+            $this->http(), fn ($http) => $http->post($this->url('/api/v1/jobs/createTask'), $payload), generation: $generation);
         $body = $res->json() ?? [];
         $code = (int) ($body['code'] ?? $res->status());
         if ($code !== 200) {
@@ -131,7 +131,7 @@ class KieProvider implements AsyncProvider, Provider
         $taskId = $music ? $this->music->recordId($generation) : $generation->provider_task_id;
         try {
             $res = ProviderJournal::request('kie', 'poll',
-                fn () => $this->http(30)->get($this->url('/api/v1/jobs/recordInfo'), ['taskId' => $taskId]),
+                $this->http(30), fn ($http) => $http->get($this->url('/api/v1/jobs/recordInfo'), ['taskId' => $taskId]),
                 $model, $generation);
         } catch (\Illuminate\Http\Client\ConnectionException $exception) {
             if ($music) {
@@ -239,7 +239,7 @@ class KieProvider implements AsyncProvider, Provider
         $mime = mime_content_type($path) ?: 'image/jpeg';
         $ext = match ($mime) { 'image/png' => 'png', 'image/webp' => 'webp', default => 'jpg' };
 
-        $res = ProviderJournal::request('kie', 'upload_image', fn () => $this->http(120)->post(config('neurogpt.providers.kie.upload_url'), [
+        $res = ProviderJournal::request('kie', 'upload_image', $this->http(120), fn ($http) => $http->post(config('neurogpt.providers.kie.upload_url'), [
             'base64Data' => 'data:'.$mime.';base64,'.base64_encode((string) file_get_contents($path)),
             'uploadPath' => 'neurogpt/inputs',
             'fileName' => Str::uuid().'.'.$ext,
@@ -311,7 +311,7 @@ class KieProvider implements AsyncProvider, Provider
         }
         try {
             $filename = Str::uuid().'.'.$extension;
-            $response = ProviderJournal::request('kie', 'upload_media', fn () => $this->http(60)->attach('file', $stream, $filename)
+            $response = ProviderJournal::request('kie', 'upload_media', $this->http(60), fn ($http) => $http->attach('file', $stream, $filename)
                 ->post(config('neurogpt.providers.kie.stream_upload_url'), ['uploadPath' => 'neurogpt/music', 'fileName' => $filename]), generation: $generation);
         } finally {
             if (is_resource($stream)) {
@@ -332,7 +332,7 @@ class KieProvider implements AsyncProvider, Provider
             throw new RuntimeException('kie.ai returned an unsafe link');
         }
 
-        $res = ProviderJournal::request('kie', 'download', fn () => Http::timeout(300)->connectTimeout(15)->get($url), $model, $g)->throw();
+        $res = ProviderJournal::request('kie', 'download', Http::timeout(300), fn ($http) => $http->connectTimeout(15)->get($url), $model, $g)->throw();
         $bytes = $res->body();
         if ($bytes === '' || strlen($bytes) > self::MAX_RESULT_BYTES) {
             throw new RuntimeException('The result file is empty or too large');

@@ -220,7 +220,10 @@ class PaymentTest extends TestCase
     public function test_yookassa_success_is_credited_once(): void
     {
         $remote = ['id' => 'yk_2', 'status' => 'succeeded', 'paid' => true, 'amount' => ['value' => '100.00', 'currency' => 'RUB'], 'confirmation' => ['confirmation_url' => 'https://yoomoney.ru/pay/2']];
-        Http::fake(['api.yookassa.ru/*' => Http::response($remote)]);
+        Http::fake([
+            'api.yookassa.ru/*' => Http::response($remote),
+            'api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]]),
+        ]);
         config(['neurogpt.yookassa.verify_ip' => false]);
         $user = $this->user(1, 0);
         $id = $this->as(1)->postJson('/api/payments/topup', ['tokens' => 100, 'method' => 'card'])->json('data.id');
@@ -229,6 +232,12 @@ class PaymentTest extends TestCase
         $this->postJson('/api/payments/yookassa/webhook', ['event' => 'payment.succeeded', 'object' => ['id' => 'yk_2']])->assertOk();
         $this->as(1)->getJson("/api/payments/$id")->assertJsonPath('data.status', 'succeeded');
         $this->assertSame(100, $user->refresh()->balance);
+        $messages = Http::recorded(fn ($request) => str_ends_with($request->url(), '/sendMessage'));
+        $this->assertCount(1, $messages);
+        $message = $messages->first()[0];
+        $this->assertSame(1, $message['chat_id']);
+        $this->assertStringContainsString('✅ <b>Оплата прошла!</b>', $message['text']);
+        $this->assertStringContainsString('🪙 Начислено токенов: <b>100</b>', $message['text']);
     }
 
     public function test_yookassa_webhook_is_closed_to_other_addresses(): void
@@ -260,14 +269,18 @@ class PaymentTest extends TestCase
         $this->postJson('/api/payments/yookassa/webhook', $event)->assertStatus(500);
         $this->assertSame(0, $user->refresh()->balance);
         Http::swap(new Factory);
-        Http::fake(['api.yookassa.ru/v3/payments/race' => Http::response($event['object'] + [
-            'status' => 'succeeded', 'paid' => true, 'amount' => ['value' => '100.00', 'currency' => 'RUB'],
-        ])]);
+        Http::fake([
+            'api.yookassa.ru/v3/payments/race' => Http::response($event['object'] + [
+                'status' => 'succeeded', 'paid' => true, 'amount' => ['value' => '100.00', 'currency' => 'RUB'],
+            ]),
+            'api.telegram.org/*/sendMessage' => Http::response(['ok' => true, 'result' => ['message_id' => 1]]),
+        ]);
         $this->postJson('/api/payments/yookassa/webhook', $event)->assertOk();
         $this->postJson('/api/payments/yookassa/webhook', $event)->assertOk();
         $this->assertSame(100, $user->refresh()->balance);
         $this->assertSame('race', $payment->refresh()->provider_payment_id);
-        Http::assertSentCount(1);
+        $this->assertCount(1, Http::recorded(fn ($request) => str_contains($request->url(), 'api.yookassa.ru')));
+        $this->assertCount(1, Http::recorded(fn ($request) => str_ends_with($request->url(), '/sendMessage')));
     }
 
     public function test_renewal_skips_absent_offers_and_restores_access_on_success(): void

@@ -2,13 +2,15 @@
   <video v-if="videoExample" :src="ps.cover_url" class="pset-img" playsinline controls preload="metadata" />
   <img v-else-if="ps?.cover_url" :src="ps.cover_url" class="pset-img" alt="">
   <h3 id="sheetTitle">{{ ps ? ps.name : '' }}</h3>
-  <p class="pset-cost">Списание {{ tok(price) }}</p>
+  <p v-if="model" class="pset-cost">{{ price === 0 ? 'Бесплатно' : `Списание ${tok(price)}` }}</p>
+  <p v-else class="pset-cost">Модель пресета временно недоступна</p>
+  <p v-if="ps?.model_id != null && model" class="pset-cost">Модель · {{ model.name }}</p>
   <label class="pill-btn psetfile">
     <input type="file" accept="image/jpeg,image/png,image/webp" class="visually-hidden" @change="pick">
     <svg class="ic-s" aria-hidden="true"><use href="#i-clip" /></svg><span>{{ file ? file.name : 'Выбрать фото' }}</span>
   </label>
-  <div v-if="kind === 'video'" class="filters">
-    <label>Модель <select :value="model?.id" @change="selection = $event.target.value; duration = null; format = null"><option v-for="m in models" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
+  <div v-if="kind === 'video' && model" class="set-options">
+    <label v-if="ps?.model_id == null">Модель <select :value="model.id" @change="selection = $event.target.value; duration = null; format = null"><option v-for="m in models" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
     <label>Длительность <select v-model="duration"><option :value="null">По умолчанию</option><option v-for="d in model?.durations" :key="d.seconds" :value="d.seconds">{{ d.seconds }} сек.</option></select></label>
     <label>Формат <select v-model="format"><option :value="null">По умолчанию</option><option v-for="ratio in model?.formats" :key="ratio">{{ ratio }}</option></select></label>
   </div>
@@ -32,9 +34,9 @@ export default {
     videoExample() { return this.ps?.kind === 'video' && /\.(mp4|webm|mov)(?:$|[?#])/i.test(this.ps.cover_url || '') },
     kind() { return this.ps?.kind || 'image' },
     models() { return this.app.models[this.kind] },
-    model() { return this.models.find(m => m.id === (this.selection || this.app.modelSel[this.kind])) || this.models[0] },
+    model() { return this.ps && this.app.modelForSet(this.ps, this.selection) },
     ps() { return this.app.photosets.find((p) => p.id === this.id) },
-    price() { return this.model?.durations?.find(d => d.seconds === this.duration)?.price ?? this.model?.durations?.[0]?.price ?? this.model?.price ?? 0 },
+    price() { return this.ps && this.app.priceForSet(this.ps, this.model, this.duration) },
   },
   methods: {
     tok,
@@ -51,3 +53,18 @@ export default {
   },
 }
 </script>
+
+<style scoped>
+.set-options { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.set-options label { flex: 1 1 130px; min-width: 0; display: grid; gap: 5px; font-size: var(--text-cap); color: var(--color-muted); }
+.set-options select {
+  width: 100%;
+  min-height: 38px;
+  padding: 5px 10px;
+  border: 1px solid var(--color-rule);
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+}
+</style>

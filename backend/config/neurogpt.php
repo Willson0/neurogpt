@@ -272,7 +272,7 @@ return [
      */
     'providers' => [
         'openai' => [
-            'base_url' => env('OPENAI_BASE_URL', 'https://api.openai.com/v1'),
+            'base_url' => env('OPENAI_BASE_URL', 'https://api.hydraai.ru/v1'),
             'api_key' => env('OPENAI_API_KEY'),
             'timeout' => (int) env('OPENAI_TIMEOUT', 180),
             // How a photo is sent for editing: "multipart" (OpenAI) or "image_url" (HydraAI: JSON field with a data URI)

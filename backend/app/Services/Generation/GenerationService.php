@@ -45,7 +45,13 @@ class GenerationService
         $tool = $kind === 'tool' ? $data['tool'] : null;
         $toolCfg = $tool ? config("neurogpt.tools.$tool") : null;
 
-        $model = $this->model($user, $kind, $tool, $data['model'] ?? null, preferBotModel: ! $free);
+        $slug = $data['model'] ?? null;
+        if ($photoset?->model_id && (! $free || ! $slug)) {
+            $model = AiModel::active()->where('kind', $kind)->where('driver', '!=', 'unavailable')->find($photoset->model_id)
+                ?? throw ValidationException::withMessages(['model' => 'Модель этого пресета временно недоступна']);
+        } else {
+            $model = $this->model($user, $kind, $tool, $slug, preferBotModel: ! $free);
+        }
         if (! $free && ! $user->canUse($model)) {
             throw new ModelLocked($model->min_plan);
         }
@@ -54,7 +60,7 @@ class GenerationService
         $params = $this->params($kind, $model, $toolCfg, $data, $prompt);
 
         $count = $kind === 'image' && ! $photoset ? max(1, min(4, (int) ($data['count'] ?? 1))) : 1;
-        $unit = match ($kind) {
+        $unit = $photoset?->price ?? match ($kind) {
             'tool' => (int) $toolCfg['cost'],
             'video' => (int) ceil($model->price * ($model->durations()[$params['duration']] ?? 1)),
             // Songs are priced per 30 seconds: 30 s = 1x, 60 s = 2x, 120 s = 4x.

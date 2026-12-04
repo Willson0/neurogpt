@@ -6,13 +6,16 @@ use App\Exceptions\ContentFiltered;
 use App\Models\AiModel;
 use App\Models\Generation;
 use App\Services\Generation\MusicFailure;
+use App\Services\Telegram\Bot;
 use Closure;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
-/** Diagnostics from AI providers. Store identifiers and categories only, never headers, inputs or response bodies. */
+/** Provider diagnostics with text payloads. Media bytes and credentials are excluded. */
 class ProviderJournal
 {
     public const PROVIDERS = ['kie', 'openai', 'replicate'];
@@ -20,23 +23,43 @@ class ProviderJournal
     public static function request(
         string $provider,
         string $operation,
+        PendingRequest $http,
         Closure $send,
         ?AiModel $model = null,
         ?Generation $generation = null,
     ): Response {
         $start = hrtime(true);
+        $requestBody = null;
+        $http->beforeSending(function (Request $request) use (&$requestBody) {
+            try {
+                $uri = $request->toPsrRequest()->getUri()->withUserInfo('');
+                $body = $request->isMultipart()
+                    ? self::encodePayload(array_map(function (array $part) {
+                        if (isset($part['filename']) || ! is_scalar($part['contents'])) {
+                            $part['contents'] = '[вложение]';
+                        }
+
+                        return $part;
+                    }, $request->data()))
+                    : self::textPayload($request->body());
+                $requestBody = self::scrub($request->method().' '.$uri).($body !== null ? "\n\n".$body : '');
+            } catch (Throwable $e) {
+                self::reportUnavailable($e);
+            }
+        });
         try {
-            $response = $send();
+            $response = $send($http);
         } catch (Throwable $e) {
             self::write($provider, $operation, 'error', $model, $generation, [
                 'reason' => self::reason(null, $e->getMessage()),
                 'duration_ms' => self::elapsed($start),
+                'request_body' => $requestBody,
             ]);
             throw $e;
         }
 
         try {
-            self::recordResponse($provider, $operation, $response, $model, $generation, self::elapsed($start));
+            self::recordResponse($provider, $operation, $response, $model, $generation, self::elapsed($start), $requestBody);
         } catch (Throwable $e) {
             self::reportUnavailable($e);
         }
@@ -59,7 +82,7 @@ class ProviderJournal
         ]);
     }
 
-    private static function recordResponse(string $provider, string $operation, Response $response, ?AiModel $model, ?Generation $generation, int $elapsed): void
+    private static function recordResponse(string $provider, string $operation, Response $response, ?AiModel $model, ?Generation $generation, int $elapsed, ?string $requestBody): void
     {
         $status = $response->status();
         $body = [];
@@ -81,12 +104,18 @@ class ProviderJournal
         }
 
         $task = $body['data']['taskId'] ?? ($provider === 'replicate' ? ($body['id'] ?? null) : null);
+        $type = strtolower($response->header('Content-Type') ?? '');
+        $responseBody = $operation === 'download' && ! str_starts_with($type, 'text/') && ! str_contains($type, 'json')
+            ? '[медиафайл]'
+            : self::textPayload($response->body());
         self::write($provider, $operation, $failed ? 'error' : 'ok', $model, $generation, [
             'http_status' => $status,
             'provider_code' => self::identifier($apiCode, 48),
             'task_id' => self::identifier($task ?? $generation?->provider_task_id),
             'request_id' => self::identifier($response->header('X-Request-Id')),
             'duration_ms' => $elapsed,
+            'request_body' => $requestBody,
+            'response_body' => $responseBody,
             'reason' => $failed ? self::reason($status >= 400 ? $status : (is_numeric($apiCode) ? (int) $apiCode : null), is_string($message) ? $message : '') : null,
         ]);
     }
@@ -105,7 +134,7 @@ class ProviderJournal
                 'host' => self::identifier(parse_url((string) $url, PHP_URL_HOST), 255),
                 'operation' => $operation,
                 'outcome' => $outcome,
-                'model' => self::identifier($model?->slug ?? $generation?->model?->slug, 64),
+                'model' => self::identifier($model?->slug ?? $model?->provider_model ?? $generation?->model?->slug, 64),
                 'feature' => self::identifier($generation?->params['music']['operation'] ?? $generation?->kind, 32),
                 'generation_id' => $generation?->id,
                 'task_id' => self::identifier($generation?->provider_task_id),
@@ -114,6 +143,58 @@ class ProviderJournal
         } catch (Throwable $e) {
             self::reportUnavailable($e);
         }
+    }
+
+    private static function textPayload(string $body): ?string
+    {
+        if ($body === '') {
+            return null;
+        }
+        $json = json_decode($body, flags: JSON_BIGINT_AS_STRING);
+        if (json_last_error() === JSON_ERROR_NONE) {
+            return self::encodePayload($json);
+        }
+
+        return mb_check_encoding($body, 'UTF-8') && ! str_contains($body, "\0") ? self::scrub($body) : '[двоичные данные]';
+    }
+
+    private static function encodePayload(mixed $value): string
+    {
+        return self::scrub(json_encode(self::cleanPayload($value), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+    }
+
+    private static function cleanPayload(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            return array_map(self::cleanPayload(...), $value);
+        }
+        if (is_object($value)) {
+            foreach ($value as $key => $field) {
+                $value->{$key} = match (true) {
+                    preg_match('/^(authorization|api[_-]?key|token|access[_-]?token|password|secret)$/i', $key) === 1 => '[скрыто]',
+                    in_array($key, ['b64_json', 'base64Data'], true) && is_string($field) && ! preg_match('#^https?://#i', $field) => '[вложение]',
+                    default => self::cleanPayload($field),
+                };
+            }
+        }
+        if (is_string($value) && str_starts_with($value, 'data:') && str_contains($value, ';base64,')) {
+            return '[вложение]';
+        }
+
+        return $value;
+    }
+
+    private static function scrub(string $text): string
+    {
+        foreach (['openai.api_key', 'kie.api_key', 'replicate.api_token'] as $key) {
+            $secret = (string) config('neurogpt.providers.'.$key);
+            if ($secret !== '') {
+                $encoded = json_encode($secret, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                $text = str_replace([$secret, rawurlencode($secret), substr($encoded, 1, -1)], '[скрыто]', $text);
+            }
+        }
+
+        return Bot::scrub($text);
     }
 
     private static function elapsed(int $start): int

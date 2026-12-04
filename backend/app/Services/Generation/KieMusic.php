@@ -165,7 +165,7 @@ class KieMusic
             throw new RuntimeException('Invalid Kie.ai download URL');
         }
 
-        $response = ProviderJournal::request('kie', 'download', fn () => Http::connectTimeout(10)->timeout(70)->withOptions([
+        $response = ProviderJournal::request('kie', 'download', Http::connectTimeout(10), fn ($http) => $http->timeout(70)->withOptions([
             'stream' => true,
             'read_timeout' => 20,
             'allow_redirects' => ['protocols' => ['https'], 'max' => 3],

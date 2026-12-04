@@ -6,15 +6,18 @@
           <svg class="ic" aria-hidden="true"><use :href="'#i-' + t.icon" /></svg>{{ t.label }}
         </button>
       </LensBar>
-      <button ref="cta" type="button" :class="['cta', ctaOpen ? 'open' : '']" :aria-label="ctaAria" @click="onCta">
+      <button ref="cta" type="button" :class="['cta', ctaOpen ? 'open' : '']" :aria-label="ctaAria" :disabled="composing && app.current === 'home' && app.improving" @click="onCta">
         <span class="fab"><svg aria-hidden="true"><use href="#i-spark" /></svg></span>
         <span :class="['lbl', ctaOpen && short ? 'short' : '']">
           <template v-if="ctaOpen && (songReady || composing && app.current === 'home' && hasPrompt)">
-            <template v-if="short">Пополнить</template>
-            <template v-else>Создать<span class="price"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg><span class="num">{{ fmt(ctaCost) }}</span></span></template>
+            <span v-if="short">Пополнить</span>
+            <template v-else>
+              <span>Создать</span>
+              <span class="price"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg><span class="num">{{ fmt(ctaCost) }}</span></span>
+            </template>
           </template>
-          <template v-else-if="emptyGallery">Создать первую</template>
-          <template v-else>Создать</template>
+          <span v-else-if="emptyGallery">Создать первую</span>
+          <span v-else>Создать</span>
         </span>
       </button>
     </div>
@@ -56,7 +59,12 @@ export default {
     emptyGallery() { return this.app.current === 'gallery' && !this.app.photosets.length },
     composing() { return ['image', 'video'].includes(this.app.mode) },
     ctaOpen() { return this.songReady || (this.app.current === 'home' && this.composing && this.hasPrompt) || this.emptyGallery },
-    ctaAria() { return this.app.mode === 'song' ? (this.songReady ? 'Создать песню' : 'Открыть студию песен') : (this.ctaOpen ? 'Создать' : 'Новая генерация') },
+    ctaAria() {
+      if (this.app.mode === 'song') return this.songReady ? 'Создать песню' : 'Открыть студию песен'
+      if (this.emptyGallery) return 'Создать первую'
+      if (this.ctaOpen) return this.short ? 'Пополнить' : 'Создать'
+      return 'Новая генерация'
+    },
     native() { return tg.hasMainButton },
     /** What the primary/secondary action is on the current screen, or null when there is none. */
     foot() {

@@ -2,6 +2,7 @@
 
 namespace App\Services\Generation;
 
+use App\Exceptions\ProviderUnavailable;
 use App\Models\AiModel;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -42,28 +43,20 @@ class PromptService
         return (bool) config('neurogpt.providers.openai.api_key');
     }
 
-    /** A richer version of the user's prompt. Falls back to a simple rule-based one when no text model is connected. */
     public function improve(string $prompt, string $kind = 'image'): string
     {
-        $prompt = trim($prompt);
-        $kind = $kind === 'video' ? 'video' : 'image';
-
-        if ($this->available()) {
-            try {
-                $better = $this->ask(self::IMPROVE[$kind], $prompt);
-                if ($better !== '' && mb_strlen($better) <= 1500) {
-                    return $better;
-                }
-            } catch (Throwable $e) {
-                Log::warning('Prompt improve failed', ['error' => $e->getMessage()]);
-            }
+        try {
+            $better = $this->ask(self::IMPROVE[$kind], trim($prompt), 'prompt_improve');
+        } catch (Throwable $e) {
+            Log::warning('Prompt improvement failed', ['exception' => $e::class]);
+            throw new ProviderUnavailable('Не удалось улучшить промпт. Попробуйте ещё раз.', previous: $e);
         }
 
-        $tail = $kind === 'video'
-            ? ', плавное движение камеры, кинематографичный свет, реалистичные детали'
-            : ', продуманная композиция, мягкий объёмный свет, высокая детализация';
+        if ($better === '' || mb_strlen($better) > 4000) {
+            throw new ProviderUnavailable('Модель вернула неподходящий промпт. Попробуйте ещё раз.');
+        }
 
-        return str_contains($prompt, trim($tail, ', ')) ? $prompt : rtrim($prompt, " .,;\t\n").$tail;
+        return $better;
     }
 
     /** English version of a prompt for models that follow English best. The original is returned on any failure. */
@@ -85,13 +78,13 @@ class PromptService
         }
     }
 
-    private function ask(string $system, string $text): string
+    private function ask(string $system, string $text, string $operation = 'chat'): string
     {
         $model = new AiModel(['kind' => 'text', 'provider_model' => config('neurogpt.providers.openai.text_model')]);
         $answer = app(OpenAiProvider::class)->chat($model, [
             ['role' => 'system', 'content' => $system],
             ['role' => 'user', 'content' => $text],
-        ], 30);
+        ], 30, operation: $operation);
 
         return trim(trim($answer), "\"'«»“” \n");
     }

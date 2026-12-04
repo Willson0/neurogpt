@@ -211,13 +211,27 @@ class GenerationTest extends TestCase
 
     public function test_improve_prompt_is_free_and_capped(): void
     {
-        config(['neurogpt.limits.improve_per_day' => 2]);
+        config([
+            'neurogpt.limits.improve_per_day' => 2,
+            'neurogpt.providers.openai.base_url' => 'https://api.hydraai.ru/v1',
+            'neurogpt.providers.openai.api_key' => 'test-hydra-key',
+        ]);
         $this->user(1, 5);
-        $out = $this->as(1)->postJson('/api/prompt/improve', ['prompt' => 'кот-космонавт'])->assertOk()->json('prompt');
-        $this->assertStringStartsWith('кот-космонавт', $out);
-        $this->assertGreaterThan(mb_strlen('кот-космонавт'), mb_strlen($out));
+        $this->as(1337592809)->putJson('/api/admin/settings', ['values' => ['providers.openai.text_model' => 'gpt-test']])->assertOk();
+        $answer = 'Кот-космонавт у иллюминатора, за которым виден восход над Землёй.';
+        Http::fake([
+            'api.hydraai.ru/v1/chat/completions' => Http::sequence()
+                ->push(['error' => ['message' => 'Service unavailable']], 503)
+                ->push(['choices' => [['message' => ['content' => $answer]]]])
+                ->push(['choices' => [['message' => ['content' => $answer]]]]),
+        ]);
+        $this->as(1)->postJson('/api/prompt/improve', ['prompt' => 'кот-космонавт'])->assertServiceUnavailable()
+            ->assertJsonPath('code', 'improve_unavailable');
+        $this->as(1)->postJson('/api/prompt/improve', ['prompt' => 'кот-космонавт'])->assertOk()->assertJsonPath('prompt', $answer);
         $this->as(1)->postJson('/api/prompt/improve', ['prompt' => 'кот', 'kind' => 'video'])->assertOk();
         $this->as(1)->postJson('/api/prompt/improve', ['prompt' => 'кот'])->assertStatus(429);
-        $this->assertSame(5, User::first()->balance);
+        Http::assertSent(fn ($request) => $request->url() === 'https://api.hydraai.ru/v1/chat/completions'
+            && $request['model'] === 'gpt-test' && $request['messages'][1]['content'] === 'кот-космонавт');
+        $this->assertSame(5, User::findOrFail(1)->balance);
     }
 }

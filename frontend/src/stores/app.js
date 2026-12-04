@@ -298,15 +298,23 @@ export const useApp = defineStore('app', {
       setTimeout(() => this.closeSheet(), 180)
     },
     async improvePrompt() {
-      const p = this.prompt.trim()
+      const original = this.prompt
+      const p = original.trim()
       if (p.length < 2) return this.toast('Сначала пара слов')
       if (this.improving) return
+      const mode = this.mode
       this.improving = true
       try {
-        const r = await api.improvePrompt(p, this.mode === 'video' ? 'video' : 'image')
-        if (r.prompt) { this.prompt = r.prompt; this.kick(1); tg.haptic('light'); this.toast('Запрос улучшен бесплатно', 'magic') }
+        const r = await api.improvePrompt(p, mode === 'video' ? 'video' : 'image')
+        if (this.prompt !== original || this.mode !== mode) return
+        if (r.prompt === p) return this.toast('Модель оставила промпт без изменений')
+        this.prompt = r.prompt
+        this.kick(1)
+        tg.haptic('light')
+        this.toast('Промпт улучшен', 'magic')
       } catch (e) {
-        if (e instanceof ApiError && e.code === 'improve_limit') this.toast('На сегодня улучшения закончились')
+        if (e instanceof ApiError && e.code === 'improve_unavailable') this.toast(e.message, 'cry')
+        else if (e instanceof ApiError && e.code === 'improve_limit') this.toast('На сегодня улучшения закончились')
         else this.handleActionError(e)
       } finally {
         this.improving = false
@@ -320,14 +328,23 @@ export const useApp = defineStore('app', {
     },
 
     // ---------- generation ----------
+    modelForSet(photoset, selection) {
+      const models = this.models[photoset.kind || 'image']
+      if (photoset.model_id != null) return models.find(m => m.catalog_id === photoset.model_id)
+      return models.find(m => m.id === (selection || this.modelSel[photoset.kind || 'image'])) || models[0]
+    },
+    priceForSet(photoset, model, duration) {
+      return photoset.price ?? model?.durations?.find(d => d.seconds === duration)?.price ?? model?.durations?.[0]?.price ?? model?.price
+    },
     async start(extra = {}) {
       const photoset = extra.photoset || null
+      if (!photoset && this.improving) return
       const kind = photoset?.kind || (this.mode === 'video' ? 'video' : this.mode === 'song' ? 'song' : 'image')
       if (kind === 'song' && this.songsOff) return this.toast('Песни скоро появятся', 'hourglass')
-      const model = photoset ? this.models[kind].find(m => m.id === (extra.model || this.modelSel[kind])) || this.models[kind][0] : this.model
+      const model = photoset ? this.modelForSet(photoset, extra.model) : this.model
       if (!model?.id) return this.toast('Нет доступных моделей')
       if (this.isLocked(model)) { this.toast('Модель доступна по подписке'); return this.push('plans') }
-      const cost = photoset ? model.durations?.find(d => d.seconds === extra.duration)?.price ?? model.durations?.[0]?.price ?? model.price : this.cost
+      const cost = photoset ? this.priceForSet(photoset, model, extra.duration) : this.cost
       if (this.balance < cost) { tg.haptic('warning'); return this.openSheet('need', { lack: cost - this.balance }) }
       if (this.busy) return
       this.busy = true

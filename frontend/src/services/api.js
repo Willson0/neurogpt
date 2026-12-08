@@ -101,7 +101,10 @@ export const api = {
   },
   musicDownload: (id, track) => blobUrl(`/music/${id}/tracks/${track}/download`),
   sendTrack: (id, track) => request('POST', `/music/${id}/tracks/${track}/send`),
-  improvePrompt: (prompt, kind) => request('POST', '/prompt/improve', { json: { prompt, kind } }),
+  improvementQuote: () => request('GET', '/prompt/improve'),
+  improvePrompt: (prompt, kind, max_cost) => request('POST', '/prompt/improve', { json: { prompt, kind, max_cost } }),
+  feedback: () => request('GET', '/feedback'),
+  submitFeedback: (json) => request('POST', '/feedback', { json }),
   promoQuote: (kind, offer, promo) => request('POST', '/payments/promo', { json: { kind, offer_id: offer.id, promo } }),
   stopRenewal: () => request('DELETE', '/payments/renewal'),
   topup: (offer, method, extra = {}) => request('POST', '/payments/topup', {

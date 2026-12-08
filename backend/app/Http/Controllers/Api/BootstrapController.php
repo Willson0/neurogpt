@@ -8,6 +8,8 @@ use App\Http\Resources\UserResource;
 use App\Models\AiModel;
 use App\Models\News;
 use App\Models\Photoset;
+use App\Services\Feedback\Feedback;
+use App\Services\Generation\PromptImprovement;
 use App\Services\Payments\PaymentService;
 use App\Services\Payments\SubscriptionCatalog;
 use Illuminate\Http\Request;
@@ -15,7 +17,7 @@ use Illuminate\Http\Request;
 class BootstrapController extends Controller
 {
     /** Everything the SPA needs to paint the first screen, in one request. */
-    public function __invoke(Request $request)
+    public function __invoke(Request $request, PromptImprovement $improvement, Feedback $feedback)
     {
         $user = $request->user();
         $methods = PaymentService::methods();
@@ -59,6 +61,8 @@ class BootstrapController extends Controller
             ])->values(),
             'styles' => collect(config('neurogpt.styles'))->map(fn ($s, $id) => ['id' => $id, 'name' => $s['name']])->values(),
             'bonus' => config('neurogpt.bonus'),
+            'prompt_improvement' => $improvement->quote($user),
+            'feedback' => $feedback->status($user),
             'theme' => config('neurogpt.theme'),
             'features' => ['songs' => $songs],
             'music_prices' => $songs ? config('neurogpt.music.prices') : [],

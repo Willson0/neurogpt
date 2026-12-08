@@ -21,6 +21,7 @@ import FilterSheet from './FilterSheet.vue'
 import PhotosetSheet from './PhotosetSheet.vue'
 import PhotosetUploadSheet from './PhotosetUploadSheet.vue'
 import ToolSheet from './ToolSheet.vue'
+import FeedbackSheet from './FeedbackSheet.vue'
 
 export default {
   name: 'SheetHost',
@@ -29,7 +30,7 @@ export default {
     app() { return useApp() },
     registry: () => ({
       models: markRaw(ModelsSheet), more: markRaw(MoreSheet), need: markRaw(NeedSheet), resmore: markRaw(ResultMoreSheet),
-      invite: markRaw(InviteSheet), first: markRaw(FirstSheet), filter: markRaw(FilterSheet),
+      feedback: markRaw(FeedbackSheet), invite: markRaw(InviteSheet), first: markRaw(FirstSheet), filter: markRaw(FilterSheet),
       photoset: markRaw(PhotosetSheet), psetUpload: markRaw(PhotosetUploadSheet), tool: markRaw(ToolSheet),
     }),
   },

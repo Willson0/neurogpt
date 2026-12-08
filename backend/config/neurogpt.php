@@ -99,6 +99,12 @@ return [
         'referral' => 50,
     ],
 
+    'feedback' => [
+        'reward' => 10,
+        'min_length' => 30,
+        'notification' => 'Мы отозвали бонус за отзыв. Пожалуйста, расскажите о своём опыте подробнее в следующем опросе.',
+    ],
+
     'limits' => [
         // Generations one user may have queued or running at the same time.
         'active_generations' => (int) env('LIMIT_ACTIVE_GENERATIONS', 6),
@@ -106,6 +112,7 @@ return [
         'referral_rewards' => (int) env('LIMIT_REFERRAL_REWARDS', 100),
         // Free "improve the prompt" calls per user per day.
         'improve_per_day' => (int) env('LIMIT_IMPROVE_PER_DAY', 30),
+        'improve_price' => 2,
         // A generation still running after this many seconds is failed and refunded.
         'generation_timeout' => (int) env('GENERATION_TIMEOUT', 1200),
     ],

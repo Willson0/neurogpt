@@ -43,6 +43,8 @@ import AdminProviderEvents from '../admin/AdminProviderEvents.vue'
 import AdminRenewal from '../admin/AdminRenewal.vue'
 import AdminPromos from '../admin/AdminPromos.vue'
 import AdminPayments from '../admin/AdminPayments.vue'
+import AdminFeedback from '../admin/AdminFeedback.vue'
+import AdminReferrals from '../admin/AdminReferrals.vue'
 
 export default {
   name: 'AdminView',
@@ -50,12 +52,13 @@ export default {
   data: () => ({
     views: markRaw({
       dashboard: AdminDashboard, content: AdminContent, models: AdminModels, tools: AdminTools, showcase: AdminShowcase,
+      feedback: AdminFeedback, referrals: AdminReferrals,
       pricing: AdminPricing, settings: AdminSettings, theme: AdminTheme, users: AdminUsers, payments: AdminPayments, promos: AdminPromos, renewal: AdminRenewal, providerEvents: AdminProviderEvents,
     }),
     adminScheme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
     current: 'dashboard', contentUser: '', destination: {}, destinationKey: 0,
     sections: [
-      { id: 'dashboard', name: 'Обзор' }, { id: 'content', name: 'Работы и промпты' }, { id: 'models', name: 'Модели' }, { id: 'tools', name: 'Инструменты' },
+      { id: 'dashboard', name: 'Обзор' }, { id: 'feedback', name: 'Отзывы' }, { id: 'referrals', name: 'Рефералы' }, { id: 'content', name: 'Работы и промпты' }, { id: 'models', name: 'Модели' }, { id: 'tools', name: 'Инструменты' },
       { id: 'showcase', name: 'Пресеты и новости' }, { id: 'pricing', name: 'Цены и бонусы' }, { id: 'settings', name: 'Настройки' },
       { id: 'payments', name: 'Платежи и ЮKassa' }, { id: 'renewal', name: 'Автопродление' }, { id: 'promos', name: 'Промокоды' }, { id: 'providerEvents', name: 'Журнал API' }, { id: 'theme', name: 'Цвета' }, { id: 'users', name: 'Пользователи' },
     ],
@@ -183,4 +186,3 @@ export default {
   },
 }
 </script>
-

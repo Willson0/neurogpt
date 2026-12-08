@@ -209,10 +209,11 @@ class GenerationTest extends TestCase
         $this->assertSame(50, $inviter->refresh()->balance);
     }
 
-    public function test_improve_prompt_is_free_and_capped(): void
+    public function test_improve_prompt_uses_free_attempts_then_an_accepted_price_and_refunds_failures(): void
     {
         config([
             'neurogpt.limits.improve_per_day' => 2,
+            'neurogpt.limits.improve_price' => 3,
             'neurogpt.providers.openai.base_url' => 'https://api.hydraai.ru/v1',
             'neurogpt.providers.openai.api_key' => 'test-hydra-key',
         ]);
@@ -223,15 +224,27 @@ class GenerationTest extends TestCase
             'api.hydraai.ru/v1/chat/completions' => Http::sequence()
                 ->push(['error' => ['message' => 'Service unavailable']], 503)
                 ->push(['choices' => [['message' => ['content' => $answer]]]])
+                ->push(['choices' => [['message' => ['content' => $answer]]]])
+                ->push(['error' => ['message' => 'Service unavailable']], 503)
                 ->push(['choices' => [['message' => ['content' => $answer]]]]),
         ]);
+        $this->as(1)->getJson('/api/bootstrap')->assertOk()->assertJsonPath('prompt_improvement.free_remaining', 2);
         $this->as(1)->postJson('/api/prompt/improve', ['prompt' => 'кот-космонавт'])->assertServiceUnavailable()
-            ->assertJsonPath('code', 'improve_unavailable');
+            ->assertJsonPath('code', 'improve_unavailable')->assertJsonPath('quote.free_remaining', 2);
         $this->as(1)->postJson('/api/prompt/improve', ['prompt' => 'кот-космонавт'])->assertOk()->assertJsonPath('prompt', $answer);
         $this->as(1)->postJson('/api/prompt/improve', ['prompt' => 'кот', 'kind' => 'video'])->assertOk();
-        $this->as(1)->postJson('/api/prompt/improve', ['prompt' => 'кот'])->assertStatus(429);
+        $request = ['prompt' => 'кот', 'kind' => 'video'];
+        $this->as(1)->postJson('/api/prompt/improve', $request)->assertConflict()
+            ->assertJsonPath('quote.free_remaining', 0)->assertJsonPath('quote.price', 3);
+        $this->as(1)->postJson('/api/prompt/improve', $request + ['max_cost' => 3])->assertServiceUnavailable()
+            ->assertJsonPath('user.balance', 5);
+        $this->as(1)->postJson('/api/prompt/improve', $request + ['max_cost' => 3])->assertOk()
+            ->assertJsonPath('user.balance', 2)->assertJsonPath('quote.free_remaining', 0);
+        $this->as(1)->postJson('/api/prompt/improve', $request + ['max_cost' => 3])->assertStatus(402);
+        $this->travel(1)->day();
+        $this->as(1)->getJson('/api/prompt/improve')->assertOk()->assertJsonPath('quote.free_remaining', 2);
         Http::assertSent(fn ($request) => $request->url() === 'https://api.hydraai.ru/v1/chat/completions'
             && $request['model'] === 'gpt-test' && $request['messages'][1]['content'] === 'кот-космонавт');
-        $this->assertSame(5, User::findOrFail(1)->balance);
+        $this->assertSame(2, User::findOrFail(1)->balance);
     }
 }

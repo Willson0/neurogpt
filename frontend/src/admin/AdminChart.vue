@@ -1,6 +1,8 @@
 <template>
-  <div class="adm-plot" @pointerleave="hover = -1">
-    <svg :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="none" role="img" :aria-label="aria" @pointermove="move">
+  <div class="adm-plot" tabindex="0" role="group" :aria-label="aria"
+    @pointerleave="hover = -1" @focus="hover = values.length - 1" @blur="hover = -1"
+    @keydown.left.prevent="shift(-1)" @keydown.right.prevent="shift(1)">
+    <svg :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="none" aria-hidden="true" @pointermove="move">
       <g class="grid">
         <line v-for="t in ticks" :key="t" x1="0" :x2="W" :y1="y(t)" :y2="y(t)" />
       </g>
@@ -9,9 +11,10 @@
     </svg>
     <div class="axis-y" aria-hidden="true"><span v-for="t in ticks" :key="t" :style="{ bottom: (t / top * 100) + '%' }">{{ short(t) }}</span></div>
     <div class="axis-x" aria-hidden="true"><span v-for="l in labels" :key="l.i" :style="{ left: ((l.i + 0.5) / values.length * 100) + '%' }">{{ l.text }}</span></div>
-    <div v-if="hover >= 0" :class="['tip', hover < values.length * 0.12 ? 'l' : hover > values.length * 0.88 ? 'r' : '']" :style="{ left: ((hover + 0.5) / values.length * 100) + '%' }">
+    <div v-if="hover >= 0" class="tip" :style="{ '--tip-x': ((hover + 0.5) / values.length * 100) + '%' }">
       <b>{{ fmt(values[hover]) }}</b><span>{{ dayLabel(series[hover].day) }}</span>
     </div>
+    <span class="visually-hidden" aria-live="polite">{{ hover >= 0 ? dayLabel(series[hover].day) + ': ' + fmt(values[hover]) : '' }}</span>
   </div>
 </template>
 
@@ -31,12 +34,12 @@ export default {
     step() { return this.W / Math.max(1, this.values.length) },
     gap() { return Math.min(6, this.step * 0.3) },
     top() {
-      const max = Math.max(1, ...this.values)
+      const max = Math.max(this.money ? 1 : 2, ...this.values)
       const p = 10 ** Math.floor(Math.log10(max))
       const nice = [1, 2, 2.5, 5, 10].find((m) => m * p >= max) * p
       return nice
     },
-    ticks() { return [this.top / 2, this.top] },
+    ticks() { return [this.money ? this.top / 2 : Math.floor(this.top / 2), this.top] },
     labels() {
       const n = this.values.length
       const every = Math.max(1, Math.ceil(n / 7))
@@ -49,6 +52,7 @@ export default {
   },
   methods: {
     y(v) { return this.H - (v / this.top) * (this.H - 4) },
+    shift(step) { this.hover = Math.min(this.values.length - 1, Math.max(0, this.hover + step)) },
     move(e) {
       const r = e.currentTarget.getBoundingClientRect()
       const i = Math.floor(((e.clientX - r.left) / r.width) * this.values.length)
@@ -61,3 +65,29 @@ export default {
   },
 }
 </script>
+
+<style scoped>
+.adm-plot {
+  position: relative; height: clamp(145px, 26vw, 220px); margin: var(--space-xs) var(--space-2xs) 0 2rem;
+  padding-bottom: 23px; outline-offset: 4px;
+}
+.adm-plot svg { display: block; width: 100%; height: 100%; border-bottom: 1px solid var(--color-rule); }
+.grid line { stroke: var(--color-rule); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.bar { fill: var(--color-accent); opacity: 0.75; }
+.bar.on { opacity: 1; }
+.axis-y { position: absolute; top: 0; bottom: 23px; left: -2rem; right: 100%; }
+.axis-x { position: absolute; inset: auto 0 0; height: 18px; }
+.axis-y span, .axis-x span { position: absolute; color: var(--color-muted); font-size: 0.6875rem; white-space: nowrap; }
+.axis-y span { right: 5px; transform: translateY(50%); }
+.axis-x span { transform: translateX(-50%); }
+.tip {
+  position: absolute; top: 4px; left: clamp(55px, var(--tip-x), calc(100% - 55px)); transform: translateX(-50%);
+  display: grid; gap: 1px; min-width: 94px; max-width: 110px; text-align: center;
+  padding: var(--space-2xs) var(--space-xs); border-radius: var(--radius-ctl); border: 1px solid var(--color-rule);
+  background: var(--color-surface); color: var(--color-ink); font-size: var(--text-cap); pointer-events: none;
+}
+.tip span { color: var(--color-muted); }
+@media (max-width: 540px) {
+  .axis-x span:nth-child(even) { display: none; }
+}
+</style>

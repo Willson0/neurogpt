@@ -88,11 +88,18 @@ class SettingsController extends Controller
                 'v.*' => ['integer', 'between:0,1000000'],
             ],
             'limits' => [
-                'v' => ['required', 'array:active_generations,referral_rewards,improve_per_day,generation_timeout'],
+                'v' => ['required', 'array:active_generations,referral_rewards,improve_per_day,improve_price,generation_timeout'],
                 'v.active_generations' => ['integer', 'between:1,100'],
                 'v.referral_rewards' => ['integer', 'between:0,1000000'],
                 'v.improve_per_day' => ['integer', 'between:0,100000'],
+                'v.improve_price' => ['integer', 'between:1,1000000'],
                 'v.generation_timeout' => ['integer', 'between:60,86400'],
+            ],
+            'feedback' => [
+                'v' => ['required', 'array:reward,min_length,notification'],
+                'v.reward' => ['required', 'integer', 'between:0,1000000'],
+                'v.min_length' => ['required', 'integer', 'between:1,2000'],
+                'v.notification' => ['required', 'string', 'max:1000'],
             ],
             'features' => ['v' => ['required', 'array:songs'], 'v.songs' => ['boolean']],
             'stars' => [
@@ -118,7 +125,8 @@ class SettingsController extends Controller
     private function normalize(string $key, mixed $value): mixed
     {
         return match ($key) {
-            'bonus', 'limits' => array_map('intval', $value),
+            'bonus' => array_map('intval', $value),
+            'limits' => array_replace(Settings::get('limits'), array_map('intval', $value)),
             'features' => ['songs' => (bool) ($value['songs'] ?? false)],
             'stars' => array_filter([
                 'enabled' => isset($value['enabled']) ? (bool) $value['enabled'] : null,

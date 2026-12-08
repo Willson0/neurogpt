@@ -20,6 +20,7 @@
         <component :is="app.current" :key="app.current" :class="app.transition" />
       </div>
       <BottomBar />
+      <FeedbackInvite v-if="app.user && app.feedback" :key="app.user.id + ':' + app.feedback.round" />
       <SheetHost />
     </template>
 
@@ -35,6 +36,7 @@ import { tg } from './services/telegram'
 import { readShopLink } from './services/deeplink'
 import PlasmaCanvas from './components/PlasmaCanvas.vue'
 import BottomBar from './components/BottomBar.vue'
+import FeedbackInvite from './components/FeedbackInvite.vue'
 import Toast from './components/Toast.vue'
 import MediaViewer from './components/MediaViewer.vue'
 import FxLayer from './components/FxLayer.vue'
@@ -52,7 +54,7 @@ import ShopItemView from './views/ShopItemView.vue'
 export default {
   name: 'App',
   components: {
-    PlasmaCanvas, BottomBar, Toast, MediaViewer, FxLayer, Sticker, SheetHost, ShopItemView,
+    PlasmaCanvas, BottomBar, FeedbackInvite, Toast, MediaViewer, FxLayer, Sticker, SheetHost, ShopItemView,
     home: HomeView, create: CreateView, gallery: GalleryView, profile: ProfileView,
     history: HistoryView, topup: TopupView, plans: PlansView,
   },
@@ -68,13 +70,25 @@ export default {
     'app.canGoBack': { immediate: true, handler() { this.syncBack() } },
     'app.sheet'() { this.syncBack() },
     'app.mediaPreview'() { this.syncBack() },
+    'app.improvementQuote.resets_at'(at) {
+      clearTimeout(this.improveResetTimer)
+      if (at) this.improveResetTimer = setTimeout(() => this.app.refreshImprovementQuote(), Math.max(1000, Date.parse(at) - Date.now() + 1000))
+    },
   },
   mounted() {
     this.app.boot()
-    tg.onVisible(() => { this.app.resumePayment(); this.app.refreshUser() })
+    tg.onVisible(() => {
+      this.app.resumePayment()
+      this.app.refreshUser()
+      if (this.app.user) {
+        this.app.refreshImprovementQuote()
+        this.app.refreshFeedback()
+      }
+    })
     // keyboard: Esc goes back on screens that have no sheet open (sheets close themselves)
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !this.app.mediaPreview && !this.app.sheet && this.app.canGoBack) this.app.back() })
   },
+  beforeUnmount() { clearTimeout(this.improveResetTimer) },
   methods: {
     syncBack() {
       tg.showBack(this.app.canGoBack || !!this.app.sheet || !!this.app.mediaPreview, () => this.app.back())

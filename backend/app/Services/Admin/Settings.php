@@ -17,6 +17,7 @@ class Settings
     public const KEYS = [
         'bonus' => true,
         'limits' => true,
+        'feedback' => true,
         'features' => true,
         'stars' => true,
         'styles' => false,

@@ -51,9 +51,17 @@
           <span v-if="app.improving" class="improve-spinner" aria-hidden="true" />
           <svg v-else class="ic-s" aria-hidden="true"><use href="#i-wand" /></svg>
           {{ app.improving ? 'Улучшаем…' : 'Улучшить' }}
+          <span v-if="!app.improving && app.improvementQuote?.free_remaining === 0" class="improve-cost">
+            <svg class="token" aria-hidden="true"><use href="#i-token" /></svg>
+            <span aria-hidden="true">{{ fmt(app.improvementQuote.price) }}</span>
+            <span class="visually-hidden">за {{ tok(app.improvementQuote.price) }}</span>
+          </span>
         </button>
       </div>
-      <p class="improve-status" role="status"><span v-if="app.improving">Модель уточняет детали промпта</span></p>
+      <p v-if="app.improvementQuote" class="improve-status" role="status">
+        <span>Бесплатных улучшений сегодня: {{ fmt(app.improvementQuote.free_remaining) }}</span>
+        <span v-if="app.improvementQuote.free_remaining > 0">Далее {{ tok(app.improvementQuote.price) }} за улучшение</span>
+      </p>
     </div>
 
     <ul v-if="['image', 'video'].includes(app.mode)" class="list glass">
@@ -115,7 +123,7 @@
 
 <script>
 import { useApp } from '../stores/app'
-import { plural, tok } from '../services/format'
+import { fmt, plural, tok } from '../services/format'
 import { tg } from '../services/telegram'
 import BalanceButton from '../components/BalanceButton.vue'
 import LensBar from '../components/LensBar.vue'
@@ -162,7 +170,7 @@ export default {
     },
   },
   methods: {
-    plural, tok,
+    fmt, plural, tok,
     pickRef(e) { const f = e.target.files[0]; e.target.value = ''; if (f) this.app.setRef(f) },
     onEnter(e) { if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.app.start() } },
     onPaste(e) {
@@ -182,6 +190,8 @@ export default {
 </script>
 
 <style scoped>
+.prompt-row { flex-wrap: wrap; }
+.improve-btn { margin-inline-start: auto; }
 .improve-btn:disabled { opacity: 1; cursor: progress; }
 .improve-spinner {
   width: 14px;
@@ -191,8 +201,10 @@ export default {
   border-radius: 50%;
   animation: improve-spin 0.8s linear infinite;
 }
-.improve-status { color: var(--color-muted); font-size: var(--text-cap); }
-.improve-status span { display: block; margin-top: 9px; text-align: right; }
+.improve-status { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1px var(--space-xs); margin-top: 8px; text-align: right; color: var(--color-muted); font-size: var(--text-cap); }
+.improve-status span:first-child { font-weight: 600; }
+.improve-cost { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.improve-cost .token { width: 15px; height: 15px; }
 @keyframes improve-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .improve-spinner { animation: none; } }
 </style>

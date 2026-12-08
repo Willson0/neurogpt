@@ -12,9 +12,9 @@ use App\Http\Resources\UserResource;
 use App\Models\Generation;
 use App\Services\Generation\GenerationService;
 use App\Services\Generation\MusicFailure;
-use App\Services\Generation\PromptService;
+use App\Services\Generation\PromptImprovement;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
@@ -157,28 +157,43 @@ class GenerationController extends Controller
         ]);
     }
 
-    /** Free helper: rewrites a short idea into a detailed prompt. Capped per user per day. */
-    public function improve(Request $request, PromptService $prompts)
+    public function improvementQuote(Request $request, PromptImprovement $improvement)
+    {
+        return response()->json(['quote' => $improvement->quote($request->user())]);
+    }
+
+    public function improve(Request $request, PromptImprovement $improvement)
     {
         $data = $request->validate([
             'prompt' => ['required', 'string', 'min:2', 'max:4000'],
             'kind' => ['nullable', Rule::in(['image', 'video'])],
+            'max_cost' => ['sometimes', 'integer', 'between:0,1000000'],
         ]);
 
-        $key = 'improve:'.$request->user()->id.':'.now()->toDateString();
-        Cache::add($key, 0, now()->endOfDay());
-        if (Cache::increment($key) > (int) config('neurogpt.limits.improve_per_day')) {
-            Cache::decrement($key);
-
-            return response()->json(['message' => 'Daily limit reached', 'code' => 'improve_limit'], 429);
-        }
-
+        $user = $request->user();
         try {
-            return response()->json(['prompt' => $prompts->improve($data['prompt'], $data['kind'] ?? 'image')]);
-        } catch (ProviderUnavailable $e) {
-            Cache::decrement($key);
-
-            return response()->json(['message' => $e->getMessage(), 'code' => 'improve_unavailable'], 503);
+            $result = $improvement->improve($user, $data['prompt'], $data['kind'] ?? 'image', $data['max_cost'] ?? 0);
+        } catch (InsufficientBalance $error) {
+            return response()->json([
+                'message' => 'Недостаточно токенов', 'code' => 'insufficient_balance',
+                'required' => $error->required, 'balance' => $error->balance, 'quote' => $improvement->quote($user),
+            ], 402);
+        } catch (ProviderUnavailable $error) {
+            return response()->json([
+                'message' => $error->getMessage(), 'code' => 'improve_unavailable',
+                'quote' => $improvement->quote($user), 'user' => new UserResource($user->refresh()),
+            ], 503);
+        } catch (LockTimeoutException) {
+            return response()->json(['message' => 'Попробуйте ещё раз через несколько секунд.', 'code' => 'improve_unavailable'], 503);
         }
+
+        if (! isset($result['prompt'])) {
+            return response()->json($result + [
+                'message' => 'Стоимость изменилась. Проверьте цену и нажмите ещё раз.',
+                'code' => 'improve_price_changed',
+            ], 409);
+        }
+
+        return response()->json($result + ['user' => new UserResource($user->refresh())]);
     }
 }

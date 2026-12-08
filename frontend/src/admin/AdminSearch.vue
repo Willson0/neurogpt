@@ -59,7 +59,7 @@ const fieldAliases = {
 const icons = {
   dashboard: 'i-home', content: 'i-gallery', models: 'i-spark', tools: 'i-wand', showcase: 'i-image',
   pricing: 'i-wallet', settings: 'i-gear', payments: 'i-wallet', renewal: 'i-clock', promos: 'i-gift',
-  providerEvents: 'i-history', theme: 'i-star', users: 'i-people',
+  feedback: 'i-star', referrals: 'i-people', providerEvents: 'i-history', theme: 'i-star', users: 'i-people',
 }
 const subpages = [
   ['payments', 'shop', 'Настройка ЮKassa'], ['users', 'admins', 'Администраторы'],

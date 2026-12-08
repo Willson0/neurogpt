@@ -34,6 +34,13 @@
           <span class="end"><svg class="chev" aria-hidden="true"><use href="#i-chev" /></svg></span>
         </button>
       </li>
+      <li v-if="app.feedback">
+        <button type="button" class="row" @click="app.openFeedback()">
+          <span class="sq"><svg class="ic-s" aria-hidden="true"><use href="#i-star" /></svg></span>
+          <span class="t"><b>Оценить сервис</b><span v-if="app.feedback.submitted">Отзыв отправлен</span></span>
+          <span class="end"><svg class="chev" aria-hidden="true"><use href="#i-chev" /></svg></span>
+        </button>
+      </li>
       <li v-if="app.isAdmin">
         <button type="button" class="row" @click="openAdmin()">
           <span class="sq hot"><svg class="ic-s" aria-hidden="true"><use href="#i-gear" /></svg></span>

@@ -68,6 +68,8 @@ export const useApp = defineStore('app', {
     prompt: '',
     refFile: null,
     improving: false,
+    improvementQuote: null,
+    feedback: null,
 
     // generation screen
     gen: null, // { items: [...], done, failed, pendingCost, startedAt, photoset }
@@ -189,6 +191,8 @@ export const useApp = defineStore('app', {
       this.musicPrices = d.music_prices || {}
       this.payments = { card: false, stars: false, ...d.payments }
       this.limits = { upload_mb: 10, ...d.limits }
+      if (!this.improving) this.improvementQuote = d.prompt_improvement
+      this.setFeedback(d.feedback)
       this.supportUrl = d.support_url || null
       this.bonus = d.bonus
       theme.apply(d.theme)
@@ -297,6 +301,27 @@ export const useApp = defineStore('app', {
       tg.haptic('selection')
       setTimeout(() => this.closeSheet(), 180)
     },
+    async refreshImprovementQuote() {
+      if (this.improving) return
+      try {
+        const { quote } = await api.improvementQuote()
+        if (!this.improving) this.improvementQuote = quote
+      } catch { /* the next improvement refreshes the quote */ }
+    },
+    setFeedback(offer) {
+      if (!offer || offer.round < this.feedback?.round) return
+      this.feedback = {
+        ...offer,
+        submitted: offer.submitted || (offer.round === this.feedback?.round && this.feedback.submitted),
+      }
+    },
+    async refreshFeedback() {
+      try { this.setFeedback((await api.feedback()).feedback) } catch { /* use the current offer */ }
+    },
+    openFeedback() {
+      this.openSheet('feedback')
+      this.refreshFeedback()
+    },
     async improvePrompt() {
       const original = this.prompt
       const p = original.trim()
@@ -305,7 +330,11 @@ export const useApp = defineStore('app', {
       const mode = this.mode
       this.improving = true
       try {
-        const r = await api.improvePrompt(p, mode === 'video' ? 'video' : 'image')
+        const quote = this.improvementQuote
+        const cost = quote?.free_remaining === 0 ? quote.price : 0
+        const r = await api.improvePrompt(p, mode === 'video' ? 'video' : 'image', cost)
+        this.improvementQuote = r.quote
+        this.setUser(r.user)
         if (this.prompt !== original || this.mode !== mode) return
         if (r.prompt === p) return this.toast('Модель оставила промпт без изменений')
         this.prompt = r.prompt
@@ -313,8 +342,9 @@ export const useApp = defineStore('app', {
         tg.haptic('light')
         this.toast('Промпт улучшен', 'magic')
       } catch (e) {
-        if (e instanceof ApiError && e.code === 'improve_unavailable') this.toast(e.message, 'cry')
-        else if (e instanceof ApiError && e.code === 'improve_limit') this.toast('На сегодня улучшения закончились')
+        if (e.body?.quote) this.improvementQuote = e.body.quote
+        if (e.body?.user) this.setUser(e.body.user)
+        if (['improve_unavailable', 'improve_price_changed'].includes(e.code)) this.toast(e.message)
         else this.handleActionError(e)
       } finally {
         this.improving = false

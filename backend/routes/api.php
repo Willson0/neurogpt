@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\Admin\CatalogController;
+use App\Http\Controllers\Api\Admin\FeedbackController as AdminFeedbackController;
+use App\Http\Controllers\Api\Admin\ReferralsController;
 use App\Http\Controllers\Api\Admin\ContentController;
 use App\Http\Controllers\Api\Admin\PaymentsController;
 use App\Http\Controllers\Api\Admin\PromosController;
@@ -11,6 +13,7 @@ use App\Http\Controllers\Api\Admin\UsersController;
 use App\Http\Controllers\Api\AnswerController;
 use App\Http\Controllers\Api\BootstrapController;
 use App\Http\Controllers\Api\ChatController;
+use App\Http\Controllers\Api\FeedbackController;
 use App\Http\Controllers\Api\GenerationController;
 use App\Http\Controllers\Api\MeController;
 use App\Http\Controllers\Api\PaymentController;
@@ -53,6 +56,9 @@ Route::middleware(['throttle:guard', TelegramAuth::class, 'throttle:api'])->grou
     Route::get('music/profiles', [\App\Http\Controllers\Api\MusicController::class, 'profiles']);
     Route::get('music/{generation}/tracks/{track}/download', [\App\Http\Controllers\Api\MusicController::class, 'download'])->whereNumber(['generation', 'track']);
     Route::post('music/{generation}/tracks/{track}/send', [\App\Http\Controllers\Api\MusicController::class, 'send'])->whereNumber(['generation', 'track'])->middleware('throttle:generate');
+    Route::get('prompt/improve', [GenerationController::class, 'improvementQuote']);
+    Route::get('feedback', [FeedbackController::class, 'show']);
+    Route::post('feedback', [FeedbackController::class, 'store']);
     Route::post('prompt/improve', [GenerationController::class, 'improve'])->middleware('throttle:improve');
     Route::get('answers/{id}', [AnswerController::class, 'show'])->where('id', '[0-9]{1,20}');
 
@@ -75,6 +81,10 @@ Route::middleware(['throttle:guard', TelegramAuth::class, AdminOnly::class, 'thr
     Route::patch('shop/{offer}', [\App\Http\Controllers\Api\Admin\ShopController::class, 'update'])->whereNumber('offer');
     Route::get('provider-balance/{provider}', \App\Http\Controllers\Api\Admin\ProviderBalanceController::class)->whereIn('provider', ['hydra', 'kie']);
 
+    Route::get('feedback', [AdminFeedbackController::class, 'index']);
+    Route::post('feedback/reset', [AdminFeedbackController::class, 'reset']);
+    Route::post('feedback/{feedback}/revoke', [AdminFeedbackController::class, 'revoke'])->whereNumber('feedback');
+    Route::get('referrals', ReferralsController::class);
     Route::get('stats', [UsersController::class, 'stats']);
     Route::get('provider-events', [ProviderEventsController::class, 'index']);
     Route::get('provider-events/{source}/{id}', [ProviderEventsController::class, 'show'])->whereIn('source', ['api', 'bot'])->whereNumber('id');

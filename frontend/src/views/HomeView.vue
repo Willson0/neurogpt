@@ -32,6 +32,18 @@
     <div v-else-if="app.mode !== 'tools'" class="prompt glass">
       <label for="prompt" class="visually-hidden">Запрос</label>
       <textarea id="prompt" v-model="app.prompt" name="prompt" rows="3" maxlength="4000" :placeholder="placeholders[app.mode]" @input="app.kick(0.75)" @focus="app.kick(0.6)" @keydown.enter="onEnter" @paste="onPaste" />
+      <details v-if="app.improvementQuote" class="improve-info">
+        <summary aria-label="Условия улучшения запроса" title="Условия улучшения запроса">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" /><path d="M12 11v6" /><circle cx="12" cy="7.5" r="1" fill="currentColor" stroke="none" />
+          </svg>
+        </summary>
+        <div class="improve-terms">
+          <b>Улучшение запроса</b>
+          <span>Бесплатно сегодня: {{ fmt(app.improvementQuote.free_remaining) }}</span>
+          <span>После лимита — {{ tok(app.improvementQuote.price) }} за улучшение</span>
+        </div>
+      </details>
       <div class="prompt-row">
         <button v-if="app.refFile && hasRef" type="button" class="pill-btn ref-on" :title="app.refFile.name" aria-label="Убрать фото" @click="app.setRef(null)">
           <svg class="ic-s" aria-hidden="true"><use href="#i-check" /></svg><span>{{ app.mode === 'video' ? 'Кадр' : 'Фото' }}</span><svg class="ic-s x" aria-hidden="true"><use href="#i-close" /></svg>
@@ -58,10 +70,6 @@
           </span>
         </button>
       </div>
-      <p v-if="app.improvementQuote" class="improve-status" role="status">
-        <span>Бесплатных улучшений сегодня: {{ fmt(app.improvementQuote.free_remaining) }}</span>
-        <span v-if="app.improvementQuote.free_remaining > 0">Далее {{ tok(app.improvementQuote.price) }} за улучшение</span>
-      </p>
     </div>
 
     <ul v-if="['image', 'video'].includes(app.mode)" class="list glass">
@@ -191,6 +199,13 @@ export default {
 
 <style scoped>
 .prompt-row { flex-wrap: wrap; }
+.prompt:has(.improve-info) textarea { padding-inline-end: 40px; }
+.improve-info:not([open]) { height: 0; margin-bottom: calc(-1 * var(--space-2xs)); }
+.improve-info summary { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; display: grid; place-items: center; list-style: none; cursor: pointer; border-radius: 50%; color: var(--color-muted); }
+.improve-info summary::-webkit-details-marker { display: none; }
+.improve-info[open] summary, .improve-info summary:hover { color: var(--color-ink); }
+.improve-terms { display: grid; gap: 2px; padding: var(--space-xs) var(--space-sm); margin-bottom: var(--space-xs); border-radius: var(--radius-ctl); background: var(--color-surface-2); color: var(--color-muted); font-size: var(--text-cap); }
+.improve-terms b { color: var(--color-ink); }
 .improve-btn { margin-inline-start: auto; }
 .improve-btn:disabled { opacity: 1; cursor: progress; }
 .improve-spinner {
@@ -201,8 +216,6 @@ export default {
   border-radius: 50%;
   animation: improve-spin 0.8s linear infinite;
 }
-.improve-status { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1px var(--space-xs); margin-top: 8px; text-align: right; color: var(--color-muted); font-size: var(--text-cap); }
-.improve-status span:first-child { font-weight: 600; }
 .improve-cost { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .improve-cost .token { width: 15px; height: 15px; }
 @keyframes improve-spin { to { transform: rotate(360deg); } }

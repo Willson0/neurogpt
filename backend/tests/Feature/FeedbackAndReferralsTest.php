@@ -61,6 +61,26 @@ class FeedbackAndReferralsTest extends TestCase
         $this->as(self::ADMIN)->getJson('/api/admin/feedback')->assertJsonPath('total', 1)->assertJsonPath('revoked', 10);
     }
 
+    public function test_link_statistics_include_historical_sources_and_filter_by_registration_date(): void
+    {
+        $this->travelTo(now()->startOfDay()->addHour());
+        $this->user(901)->forceFill(['link' => 'summer', 'paid_money' => 80])->save();
+        $this->user(902)->forceFill(['link' => 'summer', 'created_at' => today()->subDays(7)])->save();
+        $this->user(903)->forceFill(['link' => 'archive', 'created_at' => today()->subDays(6)])->save();
+        $this->user(904)->forceFill(['link' => '', 'paid_money' => 10])->save();
+
+        $this->as(901)->getJson('/api/admin/links')->assertForbidden();
+        $this->as(self::ADMIN)->getJson('/api/admin/links?days=7')->assertOk()
+            ->assertJsonPath('sources', ['archive', 'summer'])->assertJsonCount(2, 'ranking')
+            ->assertJsonPath('registrations', 2)->assertJsonPath('customers', 1)
+            ->assertJsonCount(7, 'series')->assertJsonPath('series.0.registrations', 1)
+            ->assertJsonPath('series.1.registrations', 0)->assertJsonPath('series.6.registrations', 1);
+        $this->as(self::ADMIN)->getJson('/api/admin/links?days=30&source=summer')->assertOk()
+            ->assertJsonPath('registrations', 2)->assertJsonPath('customers', 1)->assertJsonCount(1, 'ranking');
+        $this->as(self::ADMIN)->getJson('/api/admin/links?source=unknown')->assertOk()
+            ->assertJsonPath('registrations', 0)->assertJsonCount(0, 'ranking');
+    }
+
     public function test_referrals_use_bot_attribution_and_the_selected_signup_cohort(): void
     {
         $this->user(901)->forceFill(['ref_balance' => 37])->save();

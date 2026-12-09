@@ -44,7 +44,7 @@ const emit = defineEmits(['select'])
 const root = ref(null), input = ref(null), query = ref(''), open = ref(false), active = ref(-1)
 
 const aliases = {
-  dashboard: 'статистика сводка', providerEvents: 'логи ошибка журнал api kie suno replicate openai hydra openrouter',
+  dashboard: 'статистика сводка', links: 'link статистика реклама источник регистраций', providerEvents: 'логи ошибка журнал api kie suno replicate openai hydra openrouter',
   content: 'генерации история фото видео аудио', models: 'провайдер suno kling', showcase: 'фото видеосеты фотосеты витрина',
   pricing: 'токены баланс бонусы цены', settings: 'конфигурация', payments: 'юкасса yookassa webhook вебхук звезды оплата транзакции',
   renewal: 'повтор интервал попытки подписка продление автосписания срок', promos: 'скидки процент купон промокод',
@@ -59,7 +59,7 @@ const fieldAliases = {
 const icons = {
   dashboard: 'i-home', content: 'i-gallery', models: 'i-spark', tools: 'i-wand', showcase: 'i-image',
   pricing: 'i-wallet', settings: 'i-gear', payments: 'i-wallet', renewal: 'i-clock', promos: 'i-gift',
-  feedback: 'i-star', referrals: 'i-people', providerEvents: 'i-history', theme: 'i-star', users: 'i-people',
+  feedback: 'i-star', referrals: 'i-people', links: 'i-clip', providerEvents: 'i-history', theme: 'i-star', users: 'i-people',
 }
 const subpages = [
   ['payments', 'shop', 'Настройка ЮKassa'], ['users', 'admins', 'Администраторы'],

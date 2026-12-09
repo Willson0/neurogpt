@@ -37,7 +37,7 @@
       <li v-if="app.feedback">
         <button type="button" class="row" @click="app.openFeedback()">
           <span class="sq"><svg class="ic-s" aria-hidden="true"><use href="#i-star" /></svg></span>
-          <span class="t"><b>Оценить сервис</b><span v-if="app.feedback.submitted">Отзыв отправлен</span></span>
+          <span class="t"><b>Оценить сервис</b><span v-if="app.feedback.submitted">Отзыв отправлен</span><span v-else-if="app.feedback.reward">+{{ tok(app.feedback.reward) }} за отзыв</span></span>
           <span class="end"><svg class="chev" aria-hidden="true"><use href="#i-chev" /></svg></span>
         </button>
       </li>
@@ -61,7 +61,7 @@
 
 <script>
 import { useApp, openAdmin } from '../stores/app'
-import { fmt } from '../services/format'
+import { fmt, tok } from '../services/format'
 import { tg } from '../services/telegram'
 import Sticker from '../components/Sticker.vue'
 import Odometer from '../components/Odometer.vue'
@@ -81,7 +81,7 @@ export default {
   },
   methods: {
     openAdmin() { tg.haptic('light'); openAdmin() },
-    fmt,
+    fmt, tok,
     openSupport() {
       const url = this.app.supportUrl || this.support
       ;/^https:\/\/t\.me\//.test(url) ? tg.openTelegramLink(url) : tg.openLink(url)

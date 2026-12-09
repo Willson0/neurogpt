@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\Admin\CatalogController;
 use App\Http\Controllers\Api\Admin\FeedbackController as AdminFeedbackController;
+use App\Http\Controllers\Api\Admin\LinksController;
 use App\Http\Controllers\Api\Admin\ReferralsController;
 use App\Http\Controllers\Api\Admin\ContentController;
 use App\Http\Controllers\Api\Admin\PaymentsController;
@@ -84,6 +85,7 @@ Route::middleware(['throttle:guard', TelegramAuth::class, AdminOnly::class, 'thr
     Route::get('feedback', [AdminFeedbackController::class, 'index']);
     Route::post('feedback/reset', [AdminFeedbackController::class, 'reset']);
     Route::post('feedback/{feedback}/revoke', [AdminFeedbackController::class, 'revoke'])->whereNumber('feedback');
+    Route::get('links', LinksController::class);
     Route::get('referrals', ReferralsController::class);
     Route::get('stats', [UsersController::class, 'stats']);
     Route::get('provider-events', [ProviderEventsController::class, 'index']);

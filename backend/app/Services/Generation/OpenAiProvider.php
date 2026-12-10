@@ -68,11 +68,13 @@ class OpenAiProvider implements Provider
             throw new RuntimeException('The openai driver generates images only');
         }
 
+        $quality = $generation->params['quality'] ?? 'default';
+        $qualityFields = $quality === 'default' ? [] : ['quality' => $quality];
         $format = $generation->params['format'] ?? '1:1';
         // Gateways such as HydraAI size images by aspect ratio ("2:3"), OpenAI by pixels.
         $size = config('neurogpt.providers.openai.image_size') === 'ratio'
-            ? match ($format) { '9:16' => '2:3', '16:9' => '3:2', default => '1:1' }
-            : match ($format) { '9:16' => '1024x1536', '16:9' => '1536x1024', default => '1024x1024' };
+            ? match ($format) { '9:16', '2:3' => '2:3', '16:9', '3:2' => '3:2', default => '1:1' }
+            : match ($format) { '9:16', '2:3' => '1024x1536', '16:9', '3:2' => '1536x1024', default => '1024x1024' };
         $prompt = $generation->providerPrompt();
 
         if ($inputPath && config('neurogpt.providers.openai.image_edit') === 'image_url') {
@@ -81,6 +83,7 @@ class OpenAiProvider implements Provider
             $res = ProviderJournal::request('openai', 'image_edit', $this->http(), fn ($http) => $http->post('/images/generations', [
                 'model' => $model->provider_model,
                 'prompt' => $prompt,
+                ...$qualityFields,
                 'size' => $size,
                 'n' => 1,
                 'response_format' => 'b64_json',
@@ -93,12 +96,14 @@ class OpenAiProvider implements Provider
                 ->post('/images/edits', [
                     ['name' => 'model', 'contents' => $model->provider_model],
                     ['name' => 'prompt', 'contents' => $prompt],
+                    ...($qualityFields ? [['name' => 'quality', 'contents' => $quality]] : []),
                     ['name' => 'size', 'contents' => $size],
                 ]), $model, $generation)->throw()->json();
         } else {
             $res = ProviderJournal::request('openai', 'image', $this->http(), fn ($http) => $http->post('/images/generations', [
                 'model' => $model->provider_model,
                 'prompt' => $prompt,
+                ...$qualityFields,
                 'size' => $size,
                 'n' => 1,
             ]), $model, $generation)->throw()->json();

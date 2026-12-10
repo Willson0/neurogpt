@@ -70,9 +70,9 @@ class KieTest extends TestCase
         $this->fakeKie(['state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.test/out.mp4']])]);
         $this->user(1, 1000, 'pro');
 
-        $this->as(1)->postJson('/api/generations', ['kind' => 'video', 'prompt' => 'a cat', 'model' => 'kling', 'duration' => 10, 'format' => '1:1'])->assertCreated();
+        $this->as(1)->postJson('/api/generations', ['kind' => 'video', 'prompt' => 'a cat', 'model' => 'kling', 'quality' => 'pro', 'duration' => 10, 'format' => '1:1'])->assertCreated();
         $this->assertSame('kling-3.0/video', $this->sent[0]['model']);
-        $this->assertSame(['prompt' => 'a cat', 'sound' => true, 'duration' => '10', 'aspect_ratio' => '1:1', 'mode' => 'std', 'multi_shots' => false], $this->sent[0]['input']);
+        $this->assertSame(['prompt' => 'a cat', 'sound' => true, 'duration' => '10', 'aspect_ratio' => '1:1', 'mode' => 'pro', 'multi_shots' => false], $this->sent[0]['input']);
 
         $this->as(1)->postJson('/api/generations', ['kind' => 'video', 'prompt' => 'a cat', 'model' => 'seedance-mini'])->assertCreated();
         $this->assertSame('bytedance/seedance-2-mini', $this->sent[1]['model']);
@@ -85,6 +85,16 @@ class KieTest extends TestCase
         $this->assertSame('FIRST_AND_LAST_FRAMES_2_VIDEO', $this->sent[2]['input']['generation_type']);
         $this->assertSame(['https://files.kie.test/in.jpg'], $this->sent[2]['input']['image_urls']);
         Http::assertSent(fn ($r) => str_contains($r->url(), 'file-base64-upload') && str_starts_with($r['base64Data'], 'data:image/jpeg;base64,') && $r->hasHeader('Authorization', 'Bearer kie-test'));
+    }
+
+    public function test_image_quality_and_ratio_reach_kie(): void
+    {
+        $this->fakeKie(['state' => 'waiting']);
+        $model = new AiModel(['kind' => 'image', 'price' => 8, 'driver' => 'kie', 'provider_model' => 'gpt-image/1.5-text-to-image']);
+        $this->assertSame(['medium', 'high'], array_keys($model->qualityRates()));
+        $g = new Generation(['kind' => 'image', 'prompt' => 'Snow', 'params' => ['format' => '3:2', 'quality' => 'high']]);
+        app(KieProvider::class)->submit($g, $model, null);
+        $this->assertSame(['prompt' => 'Snow', 'quality' => 'high', 'aspect_ratio' => '3:2'], $this->sent[0]['input']);
     }
 
     public function test_tools_use_dedicated_kie_models(): void

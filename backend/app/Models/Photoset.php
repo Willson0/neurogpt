@@ -28,7 +28,7 @@ class Photoset extends Model
 
     protected $fillable = [
         'prompt_id', 'kind', 'name', 'description', 'prompt', 'cover_url', 'seed', 'palette', 'is_trending',
-        'trend_hint', 'sort', 'is_active', 'edited_at', 'model_id', 'price',
+        'category', 'subcategory', 'trend_hint', 'sort', 'is_active', 'edited_at', 'model_id', 'price',
     ];
 
     protected $with = ['botPrompt'];

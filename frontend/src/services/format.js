@@ -25,3 +25,7 @@ export const checkImage = (file, maxMb = 10) => {
   if (file.size > maxMb * 1024 * 1024) return `Фото больше ${maxMb} МБ`
   return null
 }
+
+export function qualityLabel(value) {
+  return ({ default: 'Стандарт', low: 'Базовое', medium: 'Среднее', high: 'Высокое', std: '720p', pro: '1080p', '4k': '4K' })[value] || value
+}

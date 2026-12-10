@@ -20,7 +20,7 @@
           <div class="adm-grid">
             <label v-if="!m.id" class="adm-f" data-admin-search-context="model-new">Id (латиницей)<input v-model.trim="f.slug" required pattern="[a-z0-9_-]+" maxlength="32" placeholder="my-model"></label>
             <label class="adm-f">Название<input v-model.trim="f.name" required maxlength="64"></label>
-            <label class="adm-f">Цена, токенов<input v-model.number="f.price" type="number" min="0" required></label>
+            <label class="adm-f">Базовая цена модели<input v-model.number="f.price" type="number" min="0" required></label>
             <label class="adm-f">Доступ<select v-model="f.min_plan"><option v-for="(n, k) in plans" :key="k" :value="k">{{ n }}</option></select></label>
             <label class="adm-f">Плашка<input v-model.trim="f.badge" maxlength="32" placeholder="Советуем"></label>
             <label class="adm-f">Порядок<input v-model.number="f.sort" type="number" min="0"></label>
@@ -35,15 +35,15 @@
               <label class="adm-f">Модель у провайдера<input v-model.trim="f.provider_model" maxlength="255" placeholder="gpt-image-1"></label>
             </div>
           </div>
-          <div v-if="m.kind === 'video'" class="adm-sub" data-admin-search-context="model-video">
-            <span class="ctl-label">Длительность и цена</span>
-            <div v-for="(d, i) in f.durations" :key="i" class="adm-line">
-              <label class="adm-f">Секунд<input v-model.number="d.sec" type="number" min="1" max="600" required></label>
-              <label class="adm-f">Множитель цены<input v-model.number="d.mult" type="number" min="0.1" step="0.1" required></label>
-              <span class="adm-note" style="align-self:center">= {{ Math.ceil((f.price || 0) * (d.mult || 0)) }} ток.</span>
-              <button type="button" class="x" aria-label="Убрать длительность" @click="f.durations.splice(i, 1)"><svg class="ic-s" aria-hidden="true"><use href="#i-close" /></svg></button>
+          <div v-if="Object.keys(m.quality_rates || {}).length" class="adm-sub" data-admin-search-context="model-video">
+            <span class="ctl-label">{{ m.kind === 'video' ? 'Токенов за секунду' : 'Токенов за фото' }}</span>
+            <div class="adm-grid">
+              <label v-for="(suggested, key) in m.quality_rates" :key="key" class="adm-f">{{ qualityLabel(key) }}
+                <input v-model.number="f.rates[key]" type="number" min="0" max="1000000" :step="m.kind === 'video' ? 0.01 : 1" :placeholder="String(suggested)">
+              </label>
             </div>
-            <button type="button" class="adm-btn soft sm" style="justify-self:start" @click="f.durations.push({ sec: 5, mult: 1 })">Добавить длительность</button>
+          </div>
+          <div v-if="m.kind === 'video'" class="adm-sub">
             <span class="ctl-label">Форматы кадра</span>
             <div class="adm-bar"><label v-for="r in ratios" :key="r" class="adm-check"><input v-model="f.formats" type="checkbox" :value="r">{{ r }}</label></div>
           </div>
@@ -69,6 +69,7 @@
 </template>
 
 <script>
+import { qualityLabel } from '../services/format'
 import { adminApi } from '../services/api'
 import { section, DRIVERS, toPairs, fromPairs } from './shared'
 
@@ -81,7 +82,7 @@ export default {
     icons: { image: 'image', video: 'video', text: 'text', song: 'music' },
     notes: {
       image: 'Первая модель в списке работает как «Авто». Цена списывается за каждую картинку.',
-      video: 'Цена модели умножается на множитель выбранной длительности.',
+      video: 'Цена запуска зависит от качества и длительности ролика.',
       text: 'Модели чата в боте. Цена списывается за ответ.',
       song: 'Цена за один запрос Suno со всеми вариантами. Вкладка «Песня» включается в разделе «Настройки».',
     },
@@ -97,6 +98,7 @@ export default {
     else this.toggle(this.list[0])
   },
   methods: {
+    qualityLabel,
     load() { return this.fetch(async () => { const r = await adminApi.list('models'); this.models = r.data; this.drivers = r.drivers }) },
     toggle(m) {
       if (this.edit === m) return this.cancel()
@@ -106,9 +108,9 @@ export default {
       this.f = {
         slug: m.slug, name: m.name, hint: m.hint || '', price: m.price, badge: m.badge || '', min_plan: m.min_plan, sort: m.sort,
         is_active: m.is_active, is_fast: m.is_fast, driver: m.driver, provider_model: m.provider_model || '',
-        durations: Object.entries(m.options.durations || {}).map(([sec, mult]) => ({ sec: Number(sec), mult })),
+        rates: { ...(m.options.quality_rates || {}) },
         formats: [...(m.options.formats || [])],
-        extra: toPairs(m.options, ['durations', 'formats']),
+        extra: toPairs(m.options, ['durations', 'formats', 'quality_rates']),
       }
     },
     add() {
@@ -125,10 +127,11 @@ export default {
       const m = this.edit, f = this.f
       const options = fromPairs(f.extra)
       if (m.kind === 'video') {
-        if (!f.durations.length) return this.app.toast('Добавьте хотя бы одну длительность')
-        options.durations = Object.fromEntries(f.durations.map((d) => [d.sec, d.mult]))
+        if (m.options.durations) options.durations = m.options.durations
         options.formats = f.formats
       }
+      const rates = Object.fromEntries(Object.entries(f.rates).filter(([, value]) => value !== '' && value != null))
+      if (Object.keys(rates).length) options.quality_rates = rates
       const body = { name: f.name, hint: f.hint || null, price: f.price, badge: f.badge || null, min_plan: f.min_plan, sort: f.sort || 0, is_active: f.is_active, is_fast: f.is_fast, driver: f.driver, provider_model: f.provider_model || null, options }
       await this.run(async () => {
         const r = m.id ? await adminApi.update('models', m.id, body) : await adminApi.create('models', { ...body, kind: m.kind, slug: f.slug })

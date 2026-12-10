@@ -154,9 +154,81 @@ class AiModel extends Model
         return $this->option('durations') ?: ($this->kind === 'video' ? [5 => 1, 10 => 2] : []);
     }
 
+    public function isKieImage15(): bool
+    {
+        return $this->kind === 'image' && $this->driver === 'kie'
+            && in_array($this->provider_model, ['gpt-image/1.5-text-to-image', 'gpt-image/1.5-image-to-image'], true);
+    }
+
+    /** Token prices per image or per second, keyed by accepted provider quality. */
+    public function qualityRates(): array
+    {
+        if (! in_array($this->kind, ['image', 'video'], true)) {
+            return [];
+        }
+        $levels = match (true) {
+            $this->isKieImage15() => ['medium' => 1, 'high' => 2],
+            $this->kind === 'image' && in_array($this->driver, ['openai', 'fake'], true)
+                && preg_match('~^(?:openai/)?gpt-image-(?:1(?:-mini|\.5)?|2)$~i', $this->provider_model ?? '') === 1
+                => ['medium' => 1, 'low' => 0.5, 'high' => 2],
+            $this->kind === 'video' && in_array($this->driver, ['kie', 'fake'], true) => match ($this->option('family')) {
+                'seedance' => ['480p' => 1, '720p' => 2],
+                'veo' => ['720p' => 1, '1080p' => 1.5, '4k' => 3],
+                'kling' => ['std' => 1, 'pro' => 1.5, '4K' => 3.5],
+                default => ['default' => 1],
+            },
+            default => ['default' => 1],
+        };
+        $default = $this->option('resolution', $this->option('mode'));
+        if (isset($levels[$default])) {
+            $levels = [$default => $levels[$default]] + $levels;
+        }
+        $base = $this->price;
+        if ($this->kind === 'video') {
+            $legacy = $this->durations();
+            $first = array_key_first($legacy);
+            $base = $base * $legacy[$first] / $first;
+        }
+        $factor = reset($levels);
+        $prices = $this->option('quality_rates', []);
+        foreach ($levels as $key => $weight) {
+            $levels[$key] = $prices[$key] ?? round($base * $weight / $factor, $this->kind === 'video' ? 2 : 0);
+        }
+
+        return $levels;
+    }
+
+    public function videoSeconds(): array
+    {
+        $supported = match ($this->option('family')) {
+            'seedance' => range(4, 15),
+            'kling' => range(3, 15),
+            'veo' => [4, 6, 8],
+            default => array_keys($this->durations()),
+        };
+        $configured = array_keys($this->durations());
+        $original = config("neurogpt.video.{$this->slug}.durations");
+        if ($original && $configured !== array_keys($original)) {
+            return array_values(array_intersect($supported, $configured)) ?: $supported;
+        }
+
+        return $supported;
+    }
+
+    public function defaultSeconds(): int
+    {
+        $legacy = array_key_first($this->durations());
+
+        return in_array($legacy, $this->videoSeconds(), true) ? $legacy : $this->videoSeconds()[0];
+    }
+
     /** @return list<string> */
     public function formats(): array
     {
+        if ($this->kind === 'image' && ($this->isKieImage15() || in_array($this->driver, ['openai', 'fake'], true))) {
+            return ['1:1', '2:3', '3:2'];
+        }
+
         return $this->option('formats') ?: ['1:1', '9:16', '16:9'];
     }
 }

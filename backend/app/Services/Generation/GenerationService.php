@@ -62,7 +62,7 @@ class GenerationService
         $count = $kind === 'image' && ! $photoset ? max(1, min(4, (int) ($data['count'] ?? 1))) : 1;
         $unit = $photoset?->price ?? match ($kind) {
             'tool' => (int) $toolCfg['cost'],
-            'video' => (int) ceil($model->price * ($model->durations()[$params['duration']] ?? 1)),
+            'video', 'image' => (int) ceil(round($model->qualityRates()[$params['quality']] * ($params['duration'] ?? 1), 2)),
             // Songs are priced per 30 seconds: 30 s = 1x, 60 s = 2x, 120 s = 4x.
             'song' => isset($data['music'])
                 ? (int) config('neurogpt.music.prices.'.$data['music']['operation'], $model->price)
@@ -161,6 +161,12 @@ class GenerationService
         $fail = fn (string $field, string $message) => throw ValidationException::withMessages([$field => $message]);
         $params = [];
 
+        if (in_array($kind, ['image', 'video'], true)) {
+            $rates = $model->qualityRates();
+            $quality = $data['quality'] ?? array_key_first($rates);
+            $params['quality'] = isset($rates[$quality]) ? $quality : $fail('quality', 'Выберите качество этой модели');
+        }
+
         if ($kind === 'image') {
             $params['format'] = $data['format'] ?? '1:1';
             $style = $data['style'] ?? 'any';
@@ -171,8 +177,8 @@ class GenerationService
         if ($kind === 'video') {
             $formats = $model->formats();
             $params['format'] = in_array($data['format'] ?? null, $formats, true) ? $data['format'] : $formats[0];
-            $durations = array_keys($model->durations());
-            $duration = (int) ($data['duration'] ?? $durations[0]);
+            $durations = $model->videoSeconds();
+            $duration = (int) ($data['duration'] ?? $model->defaultSeconds());
             $params['duration'] = in_array($duration, $durations, true) ? $duration : $fail('duration', 'Эта модель не делает видео такой длины');
         }
 

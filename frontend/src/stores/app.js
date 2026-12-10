@@ -9,6 +9,8 @@ import { applyLink } from '../services/deeplink'
 const ROOT = ['home', 'gallery', 'profile']
 const FORMATS = [
   { ratio: '1:1', ar: 1, w: 14, h: 14 },
+  { ratio: '2:3', ar: 2 / 3, w: 12, h: 18 },
+  { ratio: '3:2', ar: 1.5, w: 18, h: 12 },
   { ratio: '9:16', ar: 0.5625, w: 10, h: 17 },
   { ratio: '16:9', ar: 1.7778, w: 18, h: 10 },
 ]
@@ -60,7 +62,8 @@ export const useApp = defineStore('app', {
     mode: 'image',
     modelSel: { image: 'auto', video: null, song: 'auto' },
     fmtIndex: 0,
-    duration: 5,
+    qualitySelection: {},
+    duration: null,
     songDuration: 30,
     count: 1,
     style: 'any',
@@ -100,14 +103,14 @@ export const useApp = defineStore('app', {
     },
     /** Formats the current model supports: every one for pictures, the model's own list for video. */
     formats() {
-      const allowed = this.mode === 'video' ? this.model.formats : null
+      const allowed = this.model.formats
       const list = allowed?.length ? FORMATS.filter((f) => allowed.includes(f.ratio)) : FORMATS
       return list.length ? list : FORMATS
     },
     format() { return this.formats[this.fmtIndex % this.formats.length] },
     /** Video lengths of the current model with their prices. */
     durations() { return this.mode === 'video' ? (this.model.durations || []) : [] },
-    durationOpt() { return this.durations.find((d) => d.seconds === this.duration) || this.durations[0] || null },
+    durationOpt() { return this.durations.find((d) => d.seconds === this.duration) || this.durations.find(d => d.seconds === this.model.default_seconds) || this.durations[0] || null },
     styleName() { return (this.styles.find((x) => x.id === this.style)?.name || 'любой').toLowerCase() },
     songsOff: (s) => !s.features.songs,
     payMethods() { return ['card', 'stars'].filter((m) => this.payments[m]) },
@@ -136,11 +139,17 @@ export const useApp = defineStore('app', {
       const list = this.models[this.mode === 'tools' ? 'image' : this.mode] || []
       return list.find((m) => m.id === this.modelSel[this.mode]) || list[0] || { id: 'auto', name: 'Авто', hint: '', price: 0 }
     },
+    quality() {
+      const rates = this.model.quality_rates || {}
+      const key = this.qualitySelection[this.mode + '/' + this.model.id]
+      return Object.hasOwn(rates, key) ? key : Object.keys(rates)[0] || 'default'
+    },
+    rate() { return this.model.quality_rates?.[this.quality] ?? this.model.price },
     cost() {
       const m = this.model
-      if (this.mode === 'video') return this.durationOpt?.price ?? m.price
+      if (this.mode === 'video') return this.durationOpt ? Math.ceil(Math.round(this.rate * 100) * this.durationOpt.seconds / 100) : m.price
       if (this.mode === 'song') return m.price * (this.songDuration / 30)
-      if (this.mode === 'image') return m.price * this.count
+      if (this.mode === 'image') return Math.ceil(this.rate) * this.count
       return m.price
     },
     pack: (s) => s.packs[s.packIndex] || { tokens: 0, price: 0 },
@@ -257,13 +266,6 @@ export const useApp = defineStore('app', {
       this.mode = m
       tg.haptic('selection')
     },
-    cycleFormat() { this.fmtIndex = (this.fmtIndex % this.formats.length + 1) % this.formats.length; tg.haptic('selection') },
-    toggleDuration() {
-      const list = this.durations
-      if (list.length < 2) return this.toast(list.length ? `Эта модель снимает ${list[0].seconds} секунд` : 'Длительность задаёт модель')
-      this.duration = list[(list.indexOf(this.durationOpt) + 1) % list.length].seconds
-      tg.haptic('selection')
-    },
     /** A reference picture (or the first frame of a video): checked before it is kept. */
     setRef(file) {
       if (!file) { this.refFile = null; return }
@@ -364,7 +366,9 @@ export const useApp = defineStore('app', {
       return models.find(m => m.id === (selection || this.modelSel[photoset.kind || 'image'])) || models[0]
     },
     priceForSet(photoset, model, duration) {
-      return photoset.price ?? model?.durations?.find(d => d.seconds === duration)?.price ?? model?.durations?.[0]?.price ?? model?.price
+      if (photoset.price != null) return photoset.price
+      const length = model?.durations?.find(d => d.seconds === (duration ?? model.default_seconds))
+      return length?.price ?? model?.durations?.[0]?.price ?? Math.ceil(Object.values(model?.quality_rates || {})[0] ?? model?.price ?? 0)
     },
     async start(extra = {}) {
       const photoset = extra.photoset || null
@@ -392,6 +396,7 @@ export const useApp = defineStore('app', {
           : {
             kind, model: this.model.id, prompt: this.prompt.trim(), format: kind === 'song' ? undefined : this.format.ratio,
             duration: kind === 'video' ? this.durationOpt?.seconds : kind === 'song' ? this.songDuration : undefined,
+            quality: ['image', 'video'].includes(kind) ? this.quality : undefined,
             count: kind === 'image' ? this.count : undefined,
             style: kind === 'image' && this.style !== 'any' ? this.style : undefined,
             negative: this.negative.trim() || undefined,

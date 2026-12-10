@@ -32,6 +32,10 @@
               <label class="adm-f set-name">Название<input v-model.trim="f.name" required maxlength="120"></label>
               <label class="adm-f">Порядок<input v-model.number="f.sort" type="number" min="0"></label>
             </div>
+            <label class="adm-f">Категория<input v-model.trim="f.category" list="set-categories" maxlength="80" placeholder="Например, Праздник"></label>
+            <datalist id="set-categories"><option v-for="name in new Set(items.photosets.map(p => p.category).filter(Boolean))" :key="name" :value="name" /></datalist>
+            <label class="adm-f">Подкатегория<input v-model.trim="f.subcategory" :disabled="!f.category" list="set-subcategories" maxlength="80" placeholder="Например, Новый год"></label>
+            <datalist id="set-subcategories"><option v-for="name in new Set(items.photosets.filter(p => p.category === f.category).map(p => p.subcategory).filter(Boolean))" :key="name" :value="name" /></datalist>
             <div class="full set-settings">
               <label class="adm-f">Модель пресета
                 <select v-model="f.model_id">

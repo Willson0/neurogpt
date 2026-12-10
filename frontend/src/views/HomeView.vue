@@ -32,18 +32,6 @@
     <div v-else-if="app.mode !== 'tools'" class="prompt glass">
       <label for="prompt" class="visually-hidden">Запрос</label>
       <textarea id="prompt" v-model="app.prompt" name="prompt" rows="3" maxlength="4000" :placeholder="placeholders[app.mode]" @input="app.kick(0.75)" @focus="app.kick(0.6)" @keydown.enter="onEnter" @paste="onPaste" />
-      <details v-if="app.improvementQuote" class="improve-info">
-        <summary aria-label="Условия улучшения запроса" title="Условия улучшения запроса">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" /><path d="M12 11v6" /><circle cx="12" cy="7.5" r="1" fill="currentColor" stroke="none" />
-          </svg>
-        </summary>
-        <div class="improve-terms">
-          <b>Улучшение запроса</b>
-          <span>Бесплатно сегодня: {{ fmt(app.improvementQuote.free_remaining) }}</span>
-          <span>После лимита — {{ tok(app.improvementQuote.price) }} за улучшение</span>
-        </div>
-      </details>
       <div class="prompt-row">
         <button v-if="app.refFile && hasRef" type="button" class="pill-btn ref-on" :title="app.refFile.name" aria-label="Убрать фото" @click="app.setRef(null)">
           <svg class="ic-s" aria-hidden="true"><use href="#i-check" /></svg><span>{{ app.mode === 'video' ? 'Кадр' : 'Фото' }}</span><svg class="ic-s x" aria-hidden="true"><use href="#i-close" /></svg>
@@ -52,32 +40,38 @@
           <input type="file" accept="image/jpeg,image/png,image/webp" class="visually-hidden" @change="pickRef">
           <svg class="ic-s" aria-hidden="true"><use href="#i-clip" /></svg>
         </label>
-        <button v-if="app.mode === 'image' || app.mode === 'video'" type="button" class="pill-btn" aria-label="Формат" @click="app.cycleFormat()">
+        <span v-if="app.refFile && app.model.format_from_reference" class="pill-btn">По исходному кадру</span>
+        <button v-else type="button" class="pill-btn" aria-label="Формат" @click="app.openSheet('generationOptions', { field: 'format' })">
           <i class="frame-ico" :style="{ width: app.format.w + 'px', height: app.format.h + 'px' }" /><span>{{ app.format.ratio }}</span>
         </button>
-        <button v-if="app.mode === 'video'" type="button" class="pill-btn" @click="app.toggleDuration()">
-          <svg class="ic-s" aria-hidden="true"><use href="#i-timer" /></svg><span>{{ app.durationOpt ? app.durationOpt.seconds : app.duration }} секунд</span>
+        <button v-if="app.mode === 'video'" type="button" class="pill-btn" @click="app.openSheet('generationOptions', { field: 'duration' })">
+          <svg class="ic-s" aria-hidden="true"><use href="#i-timer" /></svg><span>{{ app.durationOpt ? app.durationOpt.seconds : app.duration }} с</span>
         </button>
-        <span class="grow" />
-        <button type="button" class="pill-btn hot improve-btn" :disabled="app.improving" @click="app.improvePrompt()">
-          <span v-if="app.improving" class="improve-spinner" aria-hidden="true" />
-          <svg v-else class="ic-s" aria-hidden="true"><use href="#i-wand" /></svg>
-          {{ app.improving ? 'Улучшаем…' : 'Улучшить' }}
-          <span v-if="!app.improving && app.improvementQuote?.free_remaining === 0" class="improve-cost">
-            <svg class="token" aria-hidden="true"><use href="#i-token" /></svg>
-            <span aria-hidden="true">{{ fmt(app.improvementQuote.price) }}</span>
-            <span class="visually-hidden">за {{ tok(app.improvementQuote.price) }}</span>
-          </span>
+        <button type="button" class="pill-btn hot generate" :disabled="app.improving || app.busy" @click="app.prompt.trim() ? app.start() : $el.querySelector('#prompt').focus()">
+          Сгенерировать <span class="generate-price"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ fmt(app.cost) }}</span>
         </button>
+      </div>
+      <div class="prompt-assist">
+        <button type="button" class="assist-action" :disabled="app.improving" @click="app.improvePrompt()">
+          <svg class="ic-s" aria-hidden="true"><use href="#i-wand" /></svg>
+          {{ app.improving ? 'Улучшаем…' : 'Улучшить промпт' }}
+        </button>
+        <details v-if="app.improvementQuote" class="assist-details">
+          <summary class="assist-price">{{ app.improvementQuote.free_remaining ? 'Бесплатно · ' + fmt(app.improvementQuote.free_remaining) : tok(app.improvementQuote.price) }} <span aria-hidden="true">⌄</span></summary>
+          <dl><div><dt>Бесплатно сегодня</dt><dd>{{ fmt(app.improvementQuote.free_remaining) }}</dd></div><div><dt>После лимита</dt><dd>{{ tok(app.improvementQuote.price) }}</dd></div></dl>
+        </details>
       </div>
     </div>
 
     <ul v-if="['image', 'video'].includes(app.mode)" class="list glass">
-      <li>
-        <button type="button" class="row" @click="app.openSheet('models')">
-          <span class="sq hot"><svg class="ic-s" aria-hidden="true"><use href="#i-bolt" /></svg></span>
-          <span class="t"><b>{{ app.model.name }}</b><span>{{ app.model.hint }}</span></span>
-          <span class="end"><span class="num">{{ tok(app.cost) }}</span><svg class="chev" aria-hidden="true"><use href="#i-chev" /></svg></span>
+      <li class="model-quality">
+        <button type="button" class="row model-choice" @click="app.openSheet('models')">
+          <span class="t"><span>Модель</span><b>{{ app.model.name }}</b></span>
+          <svg class="chev" aria-hidden="true"><use href="#i-chev" /></svg>
+        </button>
+        <button type="button" class="row quality-choice" :disabled="Object.keys(app.model.quality_rates || {}).length < 2" @click="app.openSheet('generationOptions', { field: 'quality' })">
+          <span class="t"><span>Качество</span><b>{{ qualityLabel(app.quality) }}</b></span>
+          <svg v-if="Object.keys(app.model.quality_rates || {}).length > 1" class="chev" aria-hidden="true"><use href="#i-chev" /></svg>
         </button>
       </li>
       <li v-if="app.mode === 'image'">
@@ -131,7 +125,7 @@
 
 <script>
 import { useApp } from '../stores/app'
-import { fmt, plural, tok } from '../services/format'
+import { fmt, plural, tok, qualityLabel } from '../services/format'
 import { tg } from '../services/telegram'
 import BalanceButton from '../components/BalanceButton.vue'
 import LensBar from '../components/LensBar.vue'
@@ -178,7 +172,7 @@ export default {
     },
   },
   methods: {
-    fmt, plural, tok,
+    fmt, plural, tok, qualityLabel,
     pickRef(e) { const f = e.target.files[0]; e.target.value = ''; if (f) this.app.setRef(f) },
     onEnter(e) { if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.app.start() } },
     onPaste(e) {
@@ -199,25 +193,28 @@ export default {
 
 <style scoped>
 .prompt-row { flex-wrap: wrap; }
-.prompt:has(.improve-info) textarea { padding-inline-end: 40px; }
-.improve-info:not([open]) { height: 0; margin-bottom: calc(-1 * var(--space-2xs)); }
-.improve-info summary { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; display: grid; place-items: center; list-style: none; cursor: pointer; border-radius: 50%; color: var(--color-muted); }
-.improve-info summary::-webkit-details-marker { display: none; }
-.improve-info[open] summary, .improve-info summary:hover { color: var(--color-ink); }
-.improve-terms { display: grid; gap: 2px; padding: var(--space-xs) var(--space-sm); margin-bottom: var(--space-xs); border-radius: var(--radius-ctl); background: var(--color-surface-2); color: var(--color-muted); font-size: var(--text-cap); }
-.improve-terms b { color: var(--color-ink); }
-.improve-btn { margin-inline-start: auto; }
-.improve-btn:disabled { opacity: 1; cursor: progress; }
-.improve-spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: improve-spin 0.8s linear infinite;
+.generate { margin-inline-start: auto; gap: 6px; }
+.generate-price, .assist-action { display: inline-flex; align-items: center; gap: 4px; }
+.generate-price { padding-inline-start: 6px; border-inline-start: 1px solid currentColor; }
+.generate-price .token { width: 15px; height: 15px; }
+.prompt-assist { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-top: 6px; border-top: 1px solid var(--color-rule); }
+.assist-action { border: 0; padding: 0; min-height: 36px; background: transparent; color: var(--color-muted); font: inherit; font-size: var(--text-cap); }
+.assist-action:hover, .assist-action:focus-visible { color: var(--color-ink); }
+.assist-price { border-radius: 20px; padding: 3px 8px; background: var(--color-surface-2); color: var(--color-muted); font-size: var(--text-cap); }
+.assist-details { min-width: 0; }
+.assist-details[open] { flex: 1 1 100%; }
+.assist-details summary { width: fit-content; cursor: pointer; list-style: none; }
+.assist-details summary::-webkit-details-marker { display: none; }
+.assist-details dl { margin: 6px 0 0; padding: 8px 10px; background: var(--color-surface-2); border-radius: var(--radius-ctl); }
+.assist-details dl div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: var(--text-cap); }
+.assist-details dt { color: var(--color-muted); }
+.assist-details dd { margin: 0; font-weight: 600; }
+.model-quality { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); align-items: stretch; }
+.model-quality .row { min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding-inline: var(--space-sm); }
+.model-quality .chev { width: 16px; height: 16px; flex: none; opacity: .6; }
+.model-quality .row b { overflow-wrap: anywhere; white-space: normal; }
+.quality-choice { border-inline-start: 1px solid var(--color-rule); }
+@media (max-width: 400px) {
+  .prompt-row .generate { flex: 1 0 100%; justify-content: center; }
 }
-.improve-cost { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
-.improve-cost .token { width: 15px; height: 15px; }
-@keyframes improve-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .improve-spinner { animation: none; } }
 </style>

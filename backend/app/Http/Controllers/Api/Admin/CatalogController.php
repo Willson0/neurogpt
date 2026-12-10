@@ -123,6 +123,12 @@ class CatalogController extends Controller
                 }
                 ksort($list);
                 $out[$key] = $list;
+            } elseif ($key === 'quality_rates') {
+                validator(['rates' => $value], [
+                    'rates' => ['array', 'max:12'],
+                    'rates.*' => ['required', 'numeric', 'decimal:0,2', 'between:0,1000000'],
+                ])->validate();
+                $out[$key] = array_map('floatval', $value);
             } elseif ($key === 'formats') {
                 $formats = array_values(array_intersect(['1:1', '9:16', '16:9'], (array) $value));
                 if ($formats) {
@@ -141,7 +147,7 @@ class CatalogController extends Controller
         return [
             'id' => $m->id, 'kind' => $m->kind, 'slug' => $m->slug, 'name' => $m->name, 'hint' => $m->hint, 'price' => $m->price,
             'badge' => $m->badge, 'is_fast' => $m->is_fast, 'min_plan' => $m->min_plan, 'is_sub' => $m->min_plan !== 'free', 'driver' => $m->driver,
-            'provider_model' => $m->provider_model, 'options' => $m->options ?: (object) [], 'sort' => $m->sort,
+            'quality_rates' => $m->qualityRates(), 'provider_model' => $m->provider_model, 'options' => $m->options ?: (object) [], 'sort' => $m->sort,
             'is_active' => $m->is_active, 'edited' => $m->edited_at !== null,
             // Linked to the bot table `models`: name, price and plan are the bot's and are saved there.
             'bot_model_id' => $m->bot_model_id,
@@ -276,6 +282,8 @@ class CatalogController extends Controller
             'seed' => ['sometimes', 'integer', 'between:0,100000'],
             'palette' => ['sometimes', 'integer', 'between:0,4'],
             'is_trending' => ['sometimes', 'boolean'],
+            'category' => ['sometimes', 'nullable', 'string', 'max:80'],
+            'subcategory' => ['sometimes', 'nullable', 'string', 'max:80'],
             'trend_hint' => ['sometimes', 'nullable', 'string', 'max:64'],
             'sort' => ['sometimes', 'integer', 'between:0,65000'],
             'is_active' => ['sometimes', 'boolean'],
@@ -290,6 +298,9 @@ class CatalogController extends Controller
             throw ValidationException::withMessages(['model_id' => 'Выберите доступную модель для этого типа пресета']);
         }
         $photoset ??= new Photoset(['sort' => (int) Photoset::max('sort') + 1]);
+        if (! ($data['category'] ?? (array_key_exists('category', $data) ? null : $photoset->category))) {
+            $data['subcategory'] = null;
+        }
         $photoset->fill($data + ['edited_at' => now()])->save();
         if ($photoset->kind === 'image') {
             Settings::forgetDeleted("photoset:{$photoset->name}");
@@ -359,7 +370,7 @@ class CatalogController extends Controller
 
     private function photoset(Photoset $p): array
     {
-        return $p->only(['id', 'kind', 'name', 'description', 'prompt', 'cover_url', 'seed', 'palette', 'is_trending', 'trend_hint', 'sort', 'is_active', 'prompt_id', 'model_id', 'price']);
+        return $p->only(['id', 'kind', 'name', 'description', 'prompt', 'cover_url', 'seed', 'palette', 'is_trending', 'trend_hint', 'sort', 'is_active', 'category', 'subcategory', 'prompt_id', 'model_id', 'price']);
     }
 
     // ---------- news cards ----------

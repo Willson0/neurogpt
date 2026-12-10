@@ -11,6 +11,7 @@
 <script>
 import { markRaw } from 'vue'
 import { useApp } from '../stores/app'
+import GenerationOptions from './GenerationOptions.vue'
 import ModelsSheet from './ModelsSheet.vue'
 import MoreSheet from './MoreSheet.vue'
 import NeedSheet from './NeedSheet.vue'
@@ -29,7 +30,7 @@ export default {
   computed: {
     app() { return useApp() },
     registry: () => ({
-      models: markRaw(ModelsSheet), more: markRaw(MoreSheet), need: markRaw(NeedSheet), resmore: markRaw(ResultMoreSheet),
+      generationOptions: markRaw(GenerationOptions), models: markRaw(ModelsSheet), more: markRaw(MoreSheet), need: markRaw(NeedSheet), resmore: markRaw(ResultMoreSheet),
       feedback: markRaw(FeedbackSheet), invite: markRaw(InviteSheet), first: markRaw(FirstSheet), filter: markRaw(FilterSheet),
       photoset: markRaw(PhotosetSheet), psetUpload: markRaw(PhotosetUploadSheet), tool: markRaw(ToolSheet),
     }),

@@ -33,9 +33,12 @@ class BootstrapController extends Controller
                 'id' => $m->slug, 'catalog_id' => $m->id, 'name' => $m->name, 'hint' => $m->hint, 'price' => $m->price,
                 'badge' => $m->badge, 'fast' => $m->is_fast, 'min_plan' => $m->min_plan, 'is_sub' => $m->min_plan !== 'free',
                 'bot_model' => $m->bot_model_id !== null,
+                'quality_rates' => $rates = $m->qualityRates(),
+                'formats' => $m->formats(),
                 ...($m->kind === 'video' ? [
-                    'formats' => $m->formats(),
-                    'durations' => collect($m->durations())->map(fn ($mult, $sec) => ['seconds' => (int) $sec, 'price' => (int) ceil($m->price * $mult)])->values(),
+                    'durations' => collect($m->videoSeconds())->map(fn ($sec) => ['seconds' => $sec, 'price' => (int) ceil(round(reset($rates) * $sec, 2))]),
+                    'format_from_reference' => in_array($m->option('family'), ['kling', 'wan'], true),
+                    'default_seconds' => $m->defaultSeconds(),
                 ] : []),
             ])->values()),
             'selected_models' => [
@@ -44,6 +47,7 @@ class BootstrapController extends Controller
             ],
             'photosets' => Photoset::active()->get()->map(fn ($p) => [
                 'id' => $p->id, 'kind' => $p->kind, 'name' => $p->name, 'description' => $p->description,
+                'category' => $p->category, 'subcategory' => $p->subcategory,
                 'cover_url' => $p->cover_url, 'seed' => $p->seed, 'palette' => $p->palette,
                 'trending' => $p->is_trending, 'trend_hint' => $p->trend_hint,
                 'model_id' => $p->model_id, 'price' => $p->price,

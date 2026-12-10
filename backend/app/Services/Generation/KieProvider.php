@@ -69,6 +69,10 @@ class KieProvider implements AsyncProvider, Provider
         $payload = isset($generation->params['music'])
             ? $this->musicRequest($generation, $inputPath)
             : ['model' => $model->provider_model, 'input' => $this->input($generation, $model, $inputPath ? $this->upload($inputPath, $generation) : null)];
+        if ($model->isKieImage15()) {
+            $payload['model'] = $inputPath ? 'gpt-image/1.5-image-to-image' : 'gpt-image/1.5-text-to-image';
+        }
+
         return $this->taskId($this->create($payload, $generation));
     }
 
@@ -186,8 +190,20 @@ class KieProvider implements AsyncProvider, Provider
     private function input(Generation $g, AiModel $model, ?string $imageUrl): array
     {
         $opt = $model->options ?? [];
+        $quality = $g->params['quality'] ?? null;
+        if ($quality !== null && $quality !== 'default') {
+            $opt[($opt['family'] ?? '') === 'kling' ? 'mode' : 'resolution'] = $quality;
+        }
         $prompt = Str::limit($g->providerPrompt(), 2400, '');
         $format = $g->params['format'] ?? '16:9';
+        if ($model->isKieImage15()) {
+            return array_filter([
+                'prompt' => $prompt,
+                'quality' => $quality ?? 'medium',
+                'aspect_ratio' => match ($format) { '9:16' => '2:3', '16:9' => '3:2', default => $format },
+                'input_urls' => $imageUrl ? [$imageUrl] : null,
+            ]);
+        }
         $duration = (int) ($g->params['duration'] ?? $opt['duration'] ?? array_key_first($model->durations()) ?? 5);
         $needsImage = fn () => $imageUrl ?? throw new RuntimeException('This model needs a source image');
 
@@ -206,7 +222,7 @@ class KieProvider implements AsyncProvider, Provider
                 'prompt' => $prompt,
                 'sound' => true,
                 'duration' => (string) max(3, min(15, $duration)),
-                'aspect_ratio' => in_array($format, ['16:9', '9:16', '1:1'], true) ? $format : '16:9',
+                'aspect_ratio' => $imageUrl ? null : $format,
                 'mode' => $opt['mode'] ?? 'std',
                 'multi_shots' => false,
                 'image_urls' => $imageUrl ? [$imageUrl] : null,
@@ -214,7 +230,7 @@ class KieProvider implements AsyncProvider, Provider
             'seedance' => array_filter([
                 'prompt' => $prompt,
                 'resolution' => $opt['resolution'] ?? '480p',
-                'aspect_ratio' => $imageUrl ? 'adaptive' : $format,
+                'aspect_ratio' => $format,
                 'duration' => max(4, min(15, $duration)),
                 'generate_audio' => true,
                 'first_frame_url' => $imageUrl,

@@ -65,7 +65,7 @@ class GenerationTest extends TestCase
         $this->user(1, 500, 'plus');
         $this->as(1)->postJson('/api/generations', ['kind' => 'video', 'prompt' => 'волны', 'model' => 'kling', 'duration' => 10, 'format' => '1:1'])
             ->assertCreated()->assertJsonPath('data.0.cost', 220)->assertJsonPath('data.0.params.duration', 10)->assertJsonPath('user.balance', 280);
-        // Veo makes 8-second clips only and has no square format.
+        // Veo has no 10-second duration or square format.
         $this->as(1)->postJson('/api/generations', ['kind' => 'video', 'prompt' => 'волны', 'model' => 'veo-lite', 'duration' => 10])->assertStatus(422);
         $this->as(1)->postJson('/api/generations', ['kind' => 'video', 'prompt' => 'волны', 'model' => 'veo-lite', 'format' => '1:1'])
             ->assertCreated()->assertJsonPath('data.0.params.format', '16:9')->assertJsonPath('data.0.cost', 40);
@@ -75,13 +75,38 @@ class GenerationTest extends TestCase
         $this->as(1)->postJson('/api/generations', ['kind' => 'video', 'prompt' => 'волны'])->assertCreated()->assertJsonPath('data.0.cost', 20);
     }
 
+    public function test_image_quality_is_charged_per_result(): void
+    {
+        $this->user(1, 100);
+        $this->as(1)->postJson('/api/generations', [
+            'kind' => 'image', 'prompt' => 'Snow', 'quality' => 'high', 'format' => '3:2', 'count' => 2,
+        ])->assertCreated()->assertJsonCount(2, 'data')->assertJsonPath('data.0.cost', 16)
+            ->assertJsonPath('data.1.params.quality', 'high')->assertJsonPath('user.balance', 68);
+    }
+
+    public function test_quality_rate_is_validated_and_charged_for_selected_seconds(): void
+    {
+        $this->user(1, 100);
+        $model = AiModel::where('slug', 'seedance-mini')->firstOrFail();
+        $options = $model->options;
+        $options['quality_rates'] = ['720p' => 3.25];
+        $this->as(1337592809)->patchJson("/api/admin/models/{$model->id}", ['options' => $options])->assertOk();
+        $params = ['kind' => 'video', 'model' => $model->slug, 'prompt' => 'Snow', 'duration' => 7];
+        $this->as(1)->postJson('/api/generations', $params + ['quality' => '4K'])->assertUnprocessable();
+        $this->as(1)->postJson('/api/generations', $params + ['quality' => '720p'])
+            ->assertCreated()->assertJsonPath('data.0.params.quality', '720p')
+            ->assertJsonPath('data.0.cost', 23)->assertJsonPath('user.balance', 77);
+    }
+
     public function test_video_preset_uses_video_pipeline_and_video_model_price(): void
     {
         $this->user(1, 300, 'plus');
         $setId = $this->as(1337592809)->postJson('/api/admin/photosets', [
             'kind' => 'video', 'name' => 'Прогулка', 'prompt' => 'Walk into the scene.',
+            'category' => 'Праздник', 'subcategory' => 'Новый год',
             'cover_url' => 'https://media.example.test/example.mp4', 'is_active' => true,
-        ])->assertCreated()->assertJsonPath('data.kind', 'video')->json('data.id');
+        ])->assertCreated()->assertJsonPath('data.kind', 'video')->assertJsonPath('data.subcategory', 'Новый год')->json('data.id');
+        $this->as(1)->getJson('/api/bootstrap')->assertJsonFragment(['category' => 'Праздник', 'subcategory' => 'Новый год']);
         $this->assertNull(Photoset::findOrFail($setId)->prompt_id);
         $model = AiModel::where('kind', 'video')->where('slug', 'kling')->firstOrFail();
         $model->update(['driver' => 'kie', 'provider_model' => 'kling-test', 'options' => ['family' => 'kling'] + ($model->options ?? [])]);

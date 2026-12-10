@@ -1,35 +1,68 @@
 <template>
-  <h3 id="sheetTitle">{{ titles[field] }}</h3>
-  <template v-if="field === 'duration'">
-    <div class="duration-card glass">
-      <div><strong>{{ app.durationOpt?.seconds }} с</strong><span>{{ app.rate }} ток./с</span></div>
-      <input type="range" aria-label="Длительность видео" :aria-valuetext="app.durationOpt?.seconds + ' секунд'" min="0" :max="app.durations.length - 1" :value="app.durations.indexOf(app.durationOpt)" @input="app.duration = app.durations[$event.target.value].seconds">
-      <div><span>{{ app.durations[0]?.seconds }} с</span><span>{{ app.durations.at(-1)?.seconds }} с</span></div>
-    </div>
-    <button class="bigbtn" type="button" @click="app.closeSheet()">Готово · {{ tok(app.cost) }}</button>
-  </template>
-  <ul v-else class="list glass">
-    <li v-for="item in choices" :key="item.id">
-      <button class="row" type="button" :aria-pressed="item.selected" @click="choose(item.id)">
-        <span class="t"><b>{{ item.label }}</b><span v-if="item.detail">{{ item.detail }}</span></span>
-        <svg v-if="item.selected" class="ic-s" aria-hidden="true"><use href="#i-check" /></svg>
+  <div class="option-panel">
+    <header>
+      <h3 id="sheetTitle">{{ titles[field] }}</h3>
+      <button ref="closeButton" class="dismiss" type="button" aria-label="Закрыть" @click="app.closeSheet()"><svg class="ic-s" aria-hidden="true"><use href="#i-close" /></svg></button>
+    </header>
+
+    <template v-if="field === 'improvement' && quote">
+      <div class="quota">
+        <span class="quota-icon"><svg class="ic" aria-hidden="true"><use href="#i-wand" /></svg></span>
+        <div><small>Бесплатно сегодня</small><strong>{{ quote.free_remaining }} <em>{{ plural(quote.free_remaining, 'улучшение', 'улучшения', 'улучшений') }}</em></strong></div>
+      </div>
+      <div class="receipt"><span>После бесплатных</span><b><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ tok(quote.price) }}</b></div>
+    </template>
+
+    <template v-else-if="field === 'duration'">
+      <div class="duration-card">
+        <div class="value-track" :style="{ '--position': progress + '%' }"><output>{{ app.durationOpt?.seconds }} с</output></div>
+        <div class="slider" :style="{ '--position': progress + '%' }">
+          <div class="rail" aria-hidden="true"><div class="rail-inner"><i class="fill" /><i v-for="(_, i) in app.durations" :key="i" class="stop" :style="{ left: 100 * i / Math.max(1, last) + '%' }" /><i class="thumb" /></div></div>
+          <input type="range" min="0" :max="last" :disabled="last < 1" :value="index" aria-label="Длительность видео" :aria-valuetext="app.durationOpt?.seconds + ' секунд'" @input="app.duration = app.durations[$event.target.value].seconds">
+        </div>
+        <div class="ends"><span>{{ app.durations[0]?.seconds }} с</span><span>{{ app.durations.at(-1)?.seconds }} с</span></div>
+      </div>
+      <div class="receipt"><span>Тариф за секунду</span><b><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ app.rate }} ток./с</b></div>
+      <button type="button" class="bigbtn" @click="app.closeSheet()">Готово · {{ tok(app.cost) }}</button>
+    </template>
+
+    <div v-else-if="field === 'format'" class="formats">
+      <button v-for="(f,i) in app.formats" :key="f.ratio" type="button" :aria-pressed="f === app.format" :style="{ '--order': i }" @click="choose(i)">
+        <span class="preview"><span class="landscape" :style="{ width: Math.min(1,f.ar)*56+'px', height: Math.min(1,1/f.ar)*56+'px' }" /></span>
+        <b>{{ f.ratio }}</b><small>{{ f.ar === 1 ? 'Квадрат' : f.ar > 1 ? 'Альбомный' : 'Портрет' }}</small>
+        <span v-if="f === app.format" class="selected"><svg aria-hidden="true"><use href="#i-check" /></svg></span>
       </button>
-    </li>
-  </ul>
+    </div>
+
+    <div v-else class="qualities">
+      <button v-for="([id, rate],i) in Object.entries(app.model.quality_rates || {})" :key="id" type="button" :aria-pressed="id === app.quality" :style="{ '--order': i }" @click="choose(id)">
+        <span class="quality-mark"><svg class="ic-s" aria-hidden="true"><use href="#i-spark" /></svg></span><b>{{ qualityLabel(id) }}</b>
+        <span class="rate">{{ app.mode === 'video' ? rate + ' ток./с' : tok(rate) }}</span>
+        <span class="radio"><i v-if="id === app.quality" /></span>
+      </button>
+    </div>
+  </div>
 </template>
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useApp } from '../stores/app'
-import { qualityLabel, tok } from '../services/format'
+import { qualityLabel, tok, plural } from '../services/format'
 const props = defineProps({ field: { type: String, required: true } })
 const app = useApp()
-const titles = { format: 'Формат кадра', duration: 'Длительность видео', quality: 'Качество' }
-const choices = computed(() => props.field === 'format'
-  ? app.formats.map((f, index) => ({ id: index, label: f.ratio, selected: f === app.format }))
-  : Object.entries(app.model.quality_rates || {}).map(([id, rate]) => ({
-    id, label: qualityLabel(id), selected: id === app.quality,
-    detail: app.mode === 'video' ? rate + ' ток./с' : tok(rate) + ' за фото',
-  })))
+const titles = { format: 'Формат кадра', duration: 'Длительность видео', quality: 'Качество', improvement: 'Улучшения промпта' }
+const quote = computed(() => app.improvementQuote)
+const index = computed(() => Math.max(0, app.durations.indexOf(app.durationOpt)))
+const last = computed(() => Math.max(0, app.durations.length - 1))
+const progress = computed(() => 100 * index.value / Math.max(1, last.value))
+const closeButton = ref(null)
+let trigger
+onMounted(() => {
+  trigger = document.activeElement
+  closeButton.value?.focus({ preventScroll: true })
+})
+onBeforeUnmount(() => {
+  if (trigger?.isConnected && closeButton.value?.closest('.sheet')?.contains(document.activeElement)) trigger.focus({ preventScroll: true })
+})
 function choose(id) {
   if (props.field === 'format') app.fmtIndex = id
   else app.qualitySelection[app.mode + '/' + app.model.id] = id
@@ -37,10 +70,55 @@ function choose(id) {
 }
 </script>
 <style scoped>
-.row { grid-template-columns: minmax(0, 1fr) auto; }
-.duration-card { border-radius: var(--radius-card); display: grid; padding: var(--space-md); gap: var(--space-sm); }
-.duration-card div { display: flex; align-items: baseline; justify-content: space-between; }
-.duration-card span { font-size: var(--text-cap); color: var(--color-muted); }
-.duration-card strong { font-size: 1.6rem; }
-.duration-card input { width: 100%; height: 32px; accent-color: var(--plasma-2); }
+.option-panel { display: grid; gap: 14px; min-width: 0; --wash: color-mix(in srgb,var(--color-accent) 10%,var(--color-surface)); }
+.option-panel header,.receipt,.ends { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.option-panel header h3 { margin:0; text-align:left; font-size:clamp(1.13rem,5vw,1.52rem); }
+.dismiss { width:40px; height:40px; flex:none; border:0; border-radius:50%; display:grid; place-items:center; background:var(--color-surface-2); color:var(--color-muted); }
+.option-panel button { cursor:pointer; }
+.formats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }
+.formats button,.qualities button { position:relative; border:1px solid var(--color-rule); border-radius:16px; color:var(--color-ink); background:var(--color-surface-2); transition:transform .18s, border-color .2s, background .2s; }
+.formats button { display:grid; min-width:0; justify-items:center; align-content:start; padding:14px 2px 12px; }
+.formats button:hover,.qualities button:hover { border-color:var(--color-accent); }
+.formats button:active,.qualities button:active { transform:scale(.97); }
+.formats [aria-pressed=true],.qualities [aria-pressed=true] { border-color:var(--color-accent); background:var(--wash); }
+.preview { height:66px; display:grid; place-items:center; }
+.landscape { display:block; position:relative; overflow:hidden; border-radius:5px; background:radial-gradient(circle at 68% 30%,#ffdc90 0 9%,transparent 10%),linear-gradient(150deg,#452a4b,#cc745b 72%,#ffb770); box-shadow:inset 0 0 0 1px #ffffff30; }
+.landscape::before,.landscape::after { content:""; position:absolute; inset:24% -5% -1px; background:#975158; clip-path:polygon(0 53%,30% 16%,65% 62%,90% 35%,100% 52%,100% 100%,0 100%); }
+.landscape::after { inset:40% -4% -1px; background:#503846; clip-path:polygon(0 57%,22% 68%,66% 13%,100% 58%,100% 100%,0 100%); }
+.formats b { font-size:1.04rem; }
+.formats small,.rate,.ends,.quota small,.receipt>span { color:var(--color-muted); font-size:var(--text-cap); }
+.selected { position:absolute; top:5px; right:5px; display:grid; place-items:center; width:17px; height:17px; border-radius:50%; color:var(--color-accent-ink); background:var(--color-accent); }
+.selected svg { width:12px; height:12px; }
+.qualities { display:grid; gap:6px; }
+.qualities button { padding:10px 12px; display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; align-items:center; gap:10px; text-align:left; }
+.quality-mark,.quota-icon { display:grid; place-items:center; border-radius:12px; width:36px; height:36px; background:var(--color-surface); color:var(--color-accent); }
+.radio { width:16px; height:16px; display:grid; place-items:center; border-radius:50%; border:1px solid var(--color-rule); }
+.radio:has(i) { border-color:var(--color-accent); }
+.radio i { width:8px; height:8px; background:var(--color-accent); border-radius:50%; }
+.quota,.duration-card { padding:18px; border-radius:20px; background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--plasma-2) 12%,transparent),transparent 74%),var(--color-surface-2); border:1px solid var(--color-rule); }
+.quota { display:flex; gap:12px; align-items:center; }
+.quota-icon { width:48px; height:48px; background:var(--wash); }
+.quota strong { display:block; font-size:1.7rem; line-height:1.15; font-variant-numeric:tabular-nums; }
+.quota strong em { font:inherit; font-size:.62em; }
+.receipt { padding:0 6px 6px; }
+.receipt b { display:flex; align-items:center; gap:6px; }
+.value-track { position:relative; height:36px; margin:0 22px; }
+.value-track output { position:absolute; left:var(--position); top:0; transform:translateX(-50%); padding:3px 9px; white-space:nowrap; border-radius:9px; background:var(--color-ink); color:var(--color-page); font-weight:600; font-variant-numeric:tabular-nums; }
+.value-track output::after { content:""; position:absolute; bottom:-4px; left:calc(50% - 4px); width:8px; height:8px; transform:rotate(45deg); background:inherit; }
+.slider { height:50px; position:relative; }
+.rail { position:absolute; inset:6px 0; border-radius:99px; overflow:hidden; background:var(--color-rule); }
+.rail-inner { position:absolute; inset:0 20px; }
+.fill { position:absolute; inset:0 auto 0 -20px; width:calc(var(--position) + 20px); background:linear-gradient(100deg,var(--plasma-1),var(--plasma-2)); }
+.stop,.thumb { position:absolute; top:50%; transform:translate(-50%,-50%); border-radius:50%; }
+.stop { width:4px; height:4px; background:color-mix(in srgb,var(--color-ink) 35%,transparent); }
+.thumb { left:var(--position); width:32px; height:32px; background:#fff; box-shadow:0 2px 6px #0004; transition:scale .16s; }
+.slider:active .thumb { scale:1.06; }
+.slider input { position:absolute; inset:0; margin:0; width:100%; height:100%; opacity:0; cursor:pointer; appearance:none; touch-action:pan-y; }
+.slider input::-webkit-slider-thumb { appearance:none; width:40px; height:40px; }
+.slider input::-moz-range-thumb { width:40px; height:40px; border:0; }
+.slider:has(input:focus-visible) .rail { outline:2px solid var(--color-focus); outline-offset:2px; }
+@media (prefers-reduced-motion:no-preference) {
+ .formats button,.qualities button,.quota,.duration-card,.receipt { animation:option-in .32s var(--ease-out) backwards; animation-delay:calc(var(--order,0)*35ms); }
+ @keyframes option-in { from { opacity:0; transform:translateY(8px) scale(.98); } }
+}
 </style>

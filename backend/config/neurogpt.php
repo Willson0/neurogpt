@@ -118,6 +118,7 @@ return [
     ],
 
     'features' => [
+        'photo_settings' => true,
         // The "Песня" tab is shown as "Coming soon" until this is true.
         'songs' => (bool) env('FEATURE_SONGS', (bool) env('KIE_API_KEY')),
     ],

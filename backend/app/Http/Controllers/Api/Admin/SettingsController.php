@@ -50,10 +50,11 @@ class SettingsController extends Controller
         }
 
         DB::transaction(function () use ($clean) {
+            $songsChanged = isset($clean['features']) && $clean['features']['songs'] !== (bool) config('neurogpt.features.songs');
             foreach ($clean as $key => $value) {
                 Settings::put($key, $value);
             }
-            if (isset($clean['features'])) {
+            if ($songsChanged) {
                 // The "Песня" tab needs its models switched on together with the feature.
                 AiModel::where('kind', 'song')->update(['is_active' => (bool) config('neurogpt.features.songs')]);
             }
@@ -101,7 +102,7 @@ class SettingsController extends Controller
                 'v.min_length' => ['required', 'integer', 'between:1,2000'],
                 'v.notification' => ['required', 'string', 'max:1000'],
             ],
-            'features' => ['v' => ['required', 'array:songs'], 'v.songs' => ['boolean']],
+            'features' => ['v' => ['required', 'array:songs,photo_settings'], 'v.songs' => ['boolean'], 'v.photo_settings' => ['boolean']],
             'stars' => [
                 'v' => ['required', 'array:enabled,rub_per_star'],
                 'v.enabled' => ['boolean'],
@@ -127,7 +128,7 @@ class SettingsController extends Controller
         return match ($key) {
             'bonus' => array_map('intval', $value),
             'limits' => array_replace(Settings::get('limits'), array_map('intval', $value)),
-            'features' => ['songs' => (bool) ($value['songs'] ?? false)],
+            'features' => ['songs' => (bool) ($value['songs'] ?? config('neurogpt.features.songs')), 'photo_settings' => (bool) ($value['photo_settings'] ?? config('neurogpt.features.photo_settings', true))],
             'stars' => array_filter([
                 'enabled' => isset($value['enabled']) ? (bool) $value['enabled'] : null,
                 'rub_per_star' => isset($value['rub_per_star']) ? (float) $value['rub_per_star'] : null,

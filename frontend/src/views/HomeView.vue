@@ -47,21 +47,24 @@
         <button v-if="app.mode === 'video'" type="button" class="pill-btn" @click="app.openSheet('generationOptions', { field: 'duration' })">
           <svg class="ic-s" aria-hidden="true"><use href="#i-timer" /></svg><span>{{ app.durationOpt ? app.durationOpt.seconds : app.duration }} с</span>
         </button>
-        <button type="button" class="pill-btn hot generate" :disabled="app.improving || app.busy" @click="app.prompt.trim() ? app.start() : $el.querySelector('#prompt').focus()">
-          Сгенерировать <span class="generate-price"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ fmt(app.cost) }}</span>
-        </button>
       </div>
       <div class="prompt-assist">
         <button type="button" class="assist-action" :disabled="app.improving" @click="app.improvePrompt()">
           <svg class="ic-s" aria-hidden="true"><use href="#i-wand" /></svg>
           {{ app.improving ? 'Улучшаем…' : 'Улучшить промпт' }}
         </button>
-        <details v-if="app.improvementQuote" class="assist-details">
-          <summary class="assist-price">{{ app.improvementQuote.free_remaining ? 'Бесплатно · ' + fmt(app.improvementQuote.free_remaining) : tok(app.improvementQuote.price) }} <span aria-hidden="true">⌄</span></summary>
-          <dl><div><dt>Бесплатно сегодня</dt><dd>{{ fmt(app.improvementQuote.free_remaining) }}</dd></div><div><dt>После лимита</dt><dd>{{ tok(app.improvementQuote.price) }}</dd></div></dl>
-        </details>
+        <button v-if="app.improvementQuote" type="button" class="assist-price" aria-haspopup="dialog" aria-label="Условия улучшения промпта" @click="app.openSheet('generationOptions', { field: 'improvement' })">
+          {{ app.improvementQuote.free_remaining ? 'Бесплатно · ' + fmt(app.improvementQuote.free_remaining) : tok(app.improvementQuote.price) }}
+          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </div>
     </div>
+
+    <button v-if="hasRef" type="button" class="generate" :disabled="!app.prompt.trim() || app.improving || app.busy" @click="app.start()">
+      <svg class="ic" aria-hidden="true"><use href="#i-spark" /></svg>
+      <strong>Сгенерировать</strong>
+      <span class="generate-price"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ fmt(app.cost) }}</span>
+    </button>
 
     <ul v-if="['image', 'video'].includes(app.mode)" class="list glass">
       <li class="model-quality">
@@ -74,7 +77,7 @@
           <svg v-if="Object.keys(app.model.quality_rates || {}).length > 1" class="chev" aria-hidden="true"><use href="#i-chev" /></svg>
         </button>
       </li>
-      <li v-if="app.mode === 'image'">
+      <li v-if="app.mode === 'image' && app.features.photo_settings !== false">
         <button type="button" class="row" @click="app.openSheet('more')">
           <span class="sq"><svg class="ic-s" aria-hidden="true"><use href="#i-more" /></svg></span>
           <span class="t"><b>Настройки</b><span>{{ app.count }} {{ plural(app.count, 'вариант', 'варианта', 'вариантов') }}, стиль {{ app.styleName }}</span></span>
@@ -193,28 +196,35 @@ export default {
 
 <style scoped>
 .prompt-row { flex-wrap: wrap; }
-.generate { margin-inline-start: auto; gap: 6px; }
-.generate-price, .assist-action { display: inline-flex; align-items: center; gap: 4px; }
-.generate-price { padding-inline-start: 6px; border-inline-start: 1px solid currentColor; }
+.generate { min-height: 60px; width: 100%; padding: 10px 20px; border: 0; border-radius: 20px; display: flex; justify-content: center; align-items: center; gap: 10px; background: linear-gradient(105deg,var(--plasma-1),var(--plasma-2)); color: var(--on-plasma); font: inherit; box-shadow: 0 8px 24px color-mix(in srgb,var(--plasma-2) 18%,transparent); transition: transform .18s, filter .2s, box-shadow .22s; }
+.generate strong { font-size: 1.08rem; }
+.generate:disabled { cursor: default; background: var(--color-surface-2); color: var(--color-muted); box-shadow: inset 0 0 0 1px var(--color-rule); }
+.generate:enabled:hover { filter: brightness(1.07); transform: translateY(-1px); }
+.generate:enabled:active { transform: scale(.985); }
+.generate-price, .assist-action, .assist-price { display: inline-flex; align-items: center; gap: 6px; }
+.generate-price { padding: 5px 10px; border-radius: 99px; font-size: .86rem; font-weight: 600; background: color-mix(in srgb,currentColor 10%,transparent); }
 .generate-price .token { width: 15px; height: 15px; }
-.prompt-assist { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-top: 6px; border-top: 1px solid var(--color-rule); }
-.assist-action { border: 0; padding: 0; min-height: 36px; background: transparent; color: var(--color-muted); font: inherit; font-size: var(--text-cap); }
-.assist-action:hover, .assist-action:focus-visible { color: var(--color-ink); }
-.assist-price { border-radius: 20px; padding: 3px 8px; background: var(--color-surface-2); color: var(--color-muted); font-size: var(--text-cap); }
-.assist-details { min-width: 0; }
-.assist-details[open] { flex: 1 1 100%; }
-.assist-details summary { width: fit-content; cursor: pointer; list-style: none; }
-.assist-details summary::-webkit-details-marker { display: none; }
-.assist-details dl { margin: 6px 0 0; padding: 8px 10px; background: var(--color-surface-2); border-radius: var(--radius-ctl); }
-.assist-details dl div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: var(--text-cap); }
-.assist-details dt { color: var(--color-muted); }
-.assist-details dd { margin: 0; font-weight: 600; }
+.generate:disabled .token { filter: grayscale(1); }
+.prompt-assist { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0 8px; padding: 4px 2px 0; border-top: 1px solid var(--color-rule); margin-top: 6px; }
+.assist-action, .assist-price { border: 0; min-height: 40px; background: transparent; color: var(--color-muted); font: inherit; font-size: var(--text-cap); transition: color .18s, transform .18s; }
+.assist-action { padding: 0 4px; }
+.assist-price { padding-inline: 4px; font-variant-numeric: tabular-nums; }
+.assist-action:hover, .assist-price:hover { color: var(--color-ink); }
+.assist-price:active, .assist-action:active { transform: scale(.96); }
 .model-quality { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); align-items: stretch; }
 .model-quality .row { min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding-inline: var(--space-sm); }
 .model-quality .chev { width: 16px; height: 16px; flex: none; opacity: .6; }
 .model-quality .row b { overflow-wrap: anywhere; white-space: normal; }
 .quality-choice { border-inline-start: 1px solid var(--color-rule); }
-@media (max-width: 400px) {
-  .prompt-row .generate { flex: 1 0 100%; justify-content: center; }
+@media (max-width: 360px) {
+  .prompt-assist { gap: 0 2px; }
+  .assist-action, .assist-price { padding-inline: 2px; gap: 4px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .generate:enabled { animation:enable-create .25s ease-out; }
+  @keyframes enable-create { from { opacity:.62; transform:translateY(2px); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .generate, .assist-action, .assist-price { transition: none; }
 }
 </style>

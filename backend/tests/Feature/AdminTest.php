@@ -129,6 +129,16 @@ class AdminTest extends TestCase
         $this->as(5)->postJson('/api/generations', ['kind' => 'image', 'prompt' => 'кот', 'model' => 'detail'])->assertCreated()->assertJsonPath('user.balance', 23);
     }
 
+    public function test_photo_settings_visibility_is_independent_of_song_settings(): void
+    {
+        $this->as(7)->getJson('/api/bootstrap')->assertJsonPath('features.photo_settings', true);
+        $this->admin()->putJson('/api/admin/settings', ['values' => ['features' => ['photo_settings' => false]]])->assertOk();
+        $this->admin()->putJson('/api/admin/settings', ['values' => ['features' => ['songs' => true]]])->assertOk();
+        $this->as(7)->getJson('/api/bootstrap')->assertJsonPath('features.photo_settings', false)->assertJsonPath('features.songs', true);
+        $this->admin()->putJson('/api/admin/settings', ['values' => ['features' => ['photo_settings' => true]]])->assertOk();
+        $this->as(7)->getJson('/api/bootstrap')->assertJsonPath('features.photo_settings', true)->assertJsonPath('features.songs', true);
+    }
+
     public function test_settings_change_prices_bonuses_and_reload_from_the_database(): void
     {
         ShopItem::create(['active' => true, 'text_name' => '50 токенов', 'category' => 'token', 'item' => 'tokens_50', 'amount' => 50, 'price' => 60]);

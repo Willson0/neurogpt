@@ -372,7 +372,7 @@ export const useApp = defineStore('app', {
     },
     async start(extra = {}) {
       const photoset = extra.photoset || null
-      if (!photoset && this.improving) return
+      if (!photoset && (this.improving || (['image', 'video'].includes(this.mode) && !this.prompt.trim()))) return
       const kind = photoset?.kind || (this.mode === 'video' ? 'video' : this.mode === 'song' ? 'song' : 'image')
       if (kind === 'song' && this.songsOff) return this.toast('Песни скоро появятся', 'hourglass')
       const model = photoset ? this.modelForSet(photoset, extra.model) : this.model

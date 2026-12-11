@@ -1,5 +1,5 @@
 <template>
-  <div :class="['island', shown ? 'show' : '']" role="status" aria-live="polite" @click="shown = false">
+  <div :class="['island', shown ? 'show' : '']" role="status" data-haptic aria-live="polite" @click="shown = false">
     <Sticker v-if="state && state.sticker" :name="state.sticker" :size="28" />
     <svg v-else class="ok" aria-hidden="true"><use href="#i-check" /></svg>
     <span class="txt">{{ state ? state.text : '' }}</span>

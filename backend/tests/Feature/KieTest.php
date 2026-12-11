@@ -27,7 +27,7 @@ class KieTest extends TestCase
         AiModel::where('kind', 'tool')->whereIn('slug', ['upscale', 'remove_bg', 'animate'])->update(['driver' => 'kie']);
     }
 
-    private function fakeKie(array $record): void
+    private function fakeKie(array $record, bool $identifyFrames = false): void
     {
         Http::fake([
             'api.kie.ai/api/v1/jobs/createTask' => function ($request) {
@@ -36,7 +36,12 @@ class KieTest extends TestCase
                 return Http::response(['code' => 200, 'msg' => 'success', 'data' => ['taskId' => 'task_1']]);
             },
             'api.kie.ai/api/v1/jobs/recordInfo*' => Http::response(['code' => 200, 'data' => $record]),
-            'kieai.redpandaai.co/*' => Http::response(['success' => true, 'code' => 200, 'data' => ['downloadUrl' => 'https://files.kie.test/in.jpg']]),
+            'kieai.redpandaai.co/*' => function ($request) use ($identifyFrames) {
+                $bytes = base64_decode(explode(',', $request['base64Data'], 2)[1]);
+                $width = $identifyFrames ? getimagesizefromstring($bytes)[0] : 'in';
+
+                return Http::response(['code' => 200, 'data' => ['downloadUrl' => "https://files.kie.test/$width.jpg"]]);
+            },
             'cdn.kie.test/*' => Http::response('FAKE-MP4-BYTES'),
             'api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]]),
         ]);
@@ -77,6 +82,19 @@ class KieTest extends TestCase
         $this->assertCount(4, $this->sent[0]['input']['reference_image_urls']);
         $this->assertArrayNotHasKey('first_frame_url', $this->sent[0]['input']);
         $this->assertSame([], Storage::disk('local')->allFiles('inputs'));
+    }
+
+    public function test_video_models_receive_reordered_first_and_last_frames(): void
+    {
+        $this->fakeKie(['state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.test/out.mp4']])], true);
+        $this->user(1, 1000, 'pro');
+        foreach (['veo-lite', 'kling'] as $index => $model) {
+            $this->as(1)->post('/api/generations', [
+                'kind' => 'video', 'model' => $model, 'prompt' => 'Transition',
+                'references' => [UploadedFile::fake()->image('second.jpg', 96, 80), UploadedFile::fake()->image('first.jpg', 80, 80)],
+            ])->assertCreated();
+            $this->assertSame(['https://files.kie.test/96.jpg', 'https://files.kie.test/80.jpg'], $this->sent[$index]['input']['image_urls']);
+        }
     }
 
     public function test_request_bodies_match_each_model_family(): void

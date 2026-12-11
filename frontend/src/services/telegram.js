@@ -6,6 +6,32 @@ import { theme } from './theme'
 const WebApp = window.Telegram?.WebApp
 const at = (v) => !!WebApp && WebApp.isVersionAtLeast(v)
 
+let lastPulse = -Infinity
+const durations = { selection: 8, soft: 10, light: 12, medium: 20, rigid: 22, heavy: 30, success: [12, 35, 16], warning: [18, 45, 18], error: [24, 45, 24] }
+
+// Capture also covers components that stop propagation. Give their own semantic
+// feedback (success, error, selection) priority over the default press.
+function defaultPulse(kind) {
+  const previous = lastPulse
+  setTimeout(() => {
+    if (previous === lastPulse) tg.haptic(kind)
+  }, 0)
+}
+function controlClick(event) {
+  const control = event.target.closest?.('button, a[href], summary, [role="button"], [role="tab"], [role="switch"], [role="radio"], [role="option"], [role="menuitem"], [data-haptic]')
+  if (!event.isTrusted || !control || control.closest(':disabled,[aria-disabled="true"],[data-own-haptics]')) return
+  defaultPulse('light')
+}
+function controlInput(event) {
+  if (event.isTrusted && event.target.matches('input[type="range"], input[type="checkbox"], input[type="radio"], input[type="file"], select')) defaultPulse('selection')
+}
+function nativePress(callback) {
+  return (...args) => {
+    defaultPulse('light')
+    return callback?.(...args)
+  }
+}
+
 const handlers = { back: null, main: null, secondary: null }
 
 export const tg = {
@@ -22,6 +48,8 @@ export const tg = {
 
   init() {
     this.applyTheme()
+    document.addEventListener('click', controlClick, true)
+    document.addEventListener('input', controlInput, true)
     document.addEventListener('ng-theme', () => this.applyTheme())
     if (!WebApp) return
     WebApp.ready()
@@ -75,8 +103,8 @@ export const tg = {
   showBack(visible, cb) {
     if (!WebApp || !at('6.1')) return
     if (handlers.back) WebApp.BackButton.offClick(handlers.back)
-    handlers.back = cb
-    WebApp.BackButton.onClick(cb)
+    handlers.back = nativePress(cb)
+    WebApp.BackButton.onClick(handlers.back)
     visible ? WebApp.BackButton.show() : WebApp.BackButton.hide()
   },
   setMain({ text, onClick, color, textColor, active = true, shine = false } = {}) {
@@ -85,8 +113,8 @@ export const tg = {
     if (handlers.main) b.offClick(handlers.main)
     handlers.main = null
     if (!text) return b.hide()
-    handlers.main = onClick
-    b.onClick(onClick)
+    handlers.main = nativePress(onClick)
+    b.onClick(handlers.main)
     b.setParams({
       text, is_visible: true, is_active: active,
       color: color || this.cta.color, text_color: textColor || this.cta.textColor,
@@ -99,20 +127,26 @@ export const tg = {
     if (handlers.secondary) b.offClick(handlers.secondary)
     handlers.secondary = null
     if (!text) return b.hide()
-    handlers.secondary = onClick
-    b.onClick(onClick)
+    handlers.secondary = nativePress(onClick)
+    b.onClick(handlers.secondary)
     b.setParams({ text, is_visible: true, position: 'top', ...(destructive ? { text_color: '#ff453a' } : {}) })
   },
 
   // ---- haptics ----
   haptic(kind = 'light') {
-    const h = WebApp?.HapticFeedback
-    if (!h) return
+    const now = performance.now()
+    if (kind === 'selection' && now - lastPulse < 25) return
+    lastPulse = now
     try {
-      if (['light', 'medium', 'heavy', 'rigid', 'soft'].includes(kind)) h.impactOccurred(kind)
-      else if (kind === 'selection') h.selectionChanged()
-      else h.notificationOccurred(kind) // success | warning | error
-    } catch { /* not supported */ }
+      if (this.isTelegram && at('6.1') && WebApp.HapticFeedback) {
+        const h = WebApp.HapticFeedback
+        if (kind === 'selection') h.selectionChanged()
+        else if (['success', 'warning', 'error'].includes(kind)) h.notificationOccurred(kind)
+        else h.impactOccurred(kind)
+        return
+      }
+    } catch { /* Try the browser's vibration API. */ }
+    try { navigator.vibrate?.(durations[kind] ?? 12) } catch { /* Unavailable on this device. */ }
   },
 
   // ---- navigation helpers ----

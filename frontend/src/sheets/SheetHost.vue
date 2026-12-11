@@ -1,5 +1,5 @@
 <template>
-  <div v-if="rendered" class="scrim" :class="{ open }" @click="app.closeSheet()" />
+  <div v-if="rendered" class="scrim" data-haptic :class="{ open }" @click="app.closeSheet()" />
   <div v-if="rendered" ref="sheet" :class="['sheet', open ? 'open' : '', dragging ? 'dragging' : '']" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"
        :style="{ '--drag': drag + 'px' }"
        @pointerdown="down" @pointermove="move" @pointerup="end" @pointercancel="end">

@@ -81,7 +81,9 @@ export const api = {
   createGeneration: (fields, file) => {
     const form = new FormData()
     Object.entries(fields).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && form.append(k, v))
-    if (file) form.append('file', file)
+    if (Array.isArray(file)) {
+      file.forEach(photo => form.append('references[]', photo))
+    } else if (file) form.append('file', file)
     return request('POST', '/generations', { form })
   },
   updateGeneration: (id, patch) => request('PATCH', `/generations/${id}`, { json: patch }),

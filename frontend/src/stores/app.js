@@ -69,7 +69,7 @@ export const useApp = defineStore('app', {
     style: 'any',
     negative: '',
     prompt: '',
-    refFile: null,
+    refFiles: [],
     improving: false,
     improvementQuote: null,
     feedback: null,
@@ -112,6 +112,7 @@ export const useApp = defineStore('app', {
     durations() { return this.mode === 'video' ? (this.model.durations || []) : [] },
     durationOpt() { return this.durations.find((d) => d.seconds === this.duration) || this.durations.find(d => d.seconds === this.model.default_seconds) || this.durations[0] || null },
     styleName() { return (this.styles.find((x) => x.id === this.style)?.name || 'любой').toLowerCase() },
+    referenceLimit() { return this.model.reference_limit || 1 },
     songsOff: (s) => !s.features.songs,
     payMethods() { return ['card', 'stars'].filter((m) => this.payments[m]) },
     method() { return this.payMethods.includes(this.payMethod) ? this.payMethod : this.payMethods[0] || null },
@@ -266,12 +267,17 @@ export const useApp = defineStore('app', {
       this.mode = m
       tg.haptic('selection')
     },
-    /** A reference picture (or the first frame of a video): checked before it is kept. */
-    setRef(file) {
-      if (!file) { this.refFile = null; return }
-      const err = checkImage(file, this.limits.upload_mb)
-      if (err) return this.toast(err, 'cry')
-      this.refFile = file
+    addReferences(files) {
+      if (!files.length) return
+      if (files.length + this.refFiles.length > this.referenceLimit) {
+        this.toast(`Для этой модели можно выбрать до ${this.referenceLimit} фото`)
+        return
+      }
+      for (const file of files) {
+        const error = checkImage(file, this.limits.upload_mb)
+        if (error) return this.toast(error, 'cry')
+      }
+      this.refFiles.push(...files)
       tg.haptic('light')
     },
     openMusicComposer() {
@@ -373,6 +379,9 @@ export const useApp = defineStore('app', {
     async start(extra = {}) {
       const photoset = extra.photoset || null
       if (!photoset && (this.improving || (['image', 'video'].includes(this.mode) && !this.prompt.trim()))) return
+      if (!photoset && ['image', 'video'].includes(this.mode) && this.refFiles.length > this.referenceLimit) {
+        return this.toast(`Оставьте до ${this.referenceLimit} фото для выбранной модели`)
+      }
       const kind = photoset?.kind || (this.mode === 'video' ? 'video' : this.mode === 'song' ? 'song' : 'image')
       if (kind === 'song' && this.songsOff) return this.toast('Песни скоро появятся', 'hourglass')
       const model = photoset ? this.modelForSet(photoset, extra.model) : this.model
@@ -401,7 +410,7 @@ export const useApp = defineStore('app', {
             style: kind === 'image' && this.style !== 'any' ? this.style : undefined,
             negative: this.negative.trim() || undefined,
           }
-        const file = photoset ? extra.file : ['image', 'video'].includes(kind) ? this.refFile : null
+        const file = photoset ? extra.file : ['image', 'video'].includes(kind) ? this.refFiles : null
         const r = await api.createGeneration(body, file)
         if (submission) {
           this.setUser(r.user)
@@ -411,7 +420,7 @@ export const useApp = defineStore('app', {
           tg.haptic('medium')
           this.pollGeneration()
         } else {
-          this.refFile = null
+          this.refFiles = []
           this.beginGeneration(r, kind)
         }
       } catch (e) {

@@ -77,6 +77,7 @@ class PromptImprovement
     private function dailyQuote(string $key): array
     {
         return [
+            'daily_limit' => (int) config('neurogpt.limits.improve_per_day'),
             'free_remaining' => max(0, (int) config('neurogpt.limits.improve_per_day') - (int) Cache::get($key, 0)),
             'price' => (int) config('neurogpt.limits.improve_price'),
             'resets_at' => now()->addDay()->startOfDay()->toIso8601String(),

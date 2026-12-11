@@ -29,42 +29,46 @@
 
     <MusicStudio v-else-if="app.mode === 'song'" />
 
-    <div v-else-if="app.mode !== 'tools'" class="prompt glass">
-      <label for="prompt" class="visually-hidden">Запрос</label>
-      <textarea id="prompt" v-model="app.prompt" name="prompt" rows="3" maxlength="4000" :placeholder="placeholders[app.mode]" @input="app.kick(0.75)" @focus="app.kick(0.6)" @keydown.enter="onEnter" @paste="onPaste" />
-      <div class="prompt-row">
-        <button v-if="app.refFile && hasRef" type="button" class="pill-btn ref-on" :title="app.refFile.name" aria-label="Убрать фото" @click="app.setRef(null)">
-          <svg class="ic-s" aria-hidden="true"><use href="#i-check" /></svg><span>{{ app.mode === 'video' ? 'Кадр' : 'Фото' }}</span><svg class="ic-s x" aria-hidden="true"><use href="#i-close" /></svg>
-        </button>
-        <label v-else-if="hasRef" :class="['pill-btn', 'icon-only']" :aria-label="app.mode === 'video' ? 'Добавить первый кадр' : 'Добавить референс'" :title="app.mode === 'video' ? 'Первый кадр видео' : 'Фото-образец'" style="cursor:pointer">
-          <input type="file" accept="image/jpeg,image/png,image/webp" class="visually-hidden" @change="pickRef">
-          <svg class="ic-s" aria-hidden="true"><use href="#i-clip" /></svg>
-        </label>
-        <span v-if="app.refFile && app.model.format_from_reference" class="pill-btn">По исходному кадру</span>
-        <button v-else type="button" class="pill-btn" aria-label="Формат" @click="app.openSheet('generationOptions', { field: 'format' })">
-          <i class="frame-ico" :style="{ width: app.format.w + 'px', height: app.format.h + 'px' }" /><span>{{ app.format.ratio }}</span>
-        </button>
-        <button v-if="app.mode === 'video'" type="button" class="pill-btn" @click="app.openSheet('generationOptions', { field: 'duration' })">
-          <svg class="ic-s" aria-hidden="true"><use href="#i-timer" /></svg><span>{{ app.durationOpt ? app.durationOpt.seconds : app.duration }} с</span>
-        </button>
+    <div v-else-if="hasRef" class="composer-group">
+      <div class="prompt glass">
+        <label for="prompt" class="visually-hidden">Запрос</label>
+        <textarea id="prompt" v-model="app.prompt" name="prompt" rows="3" maxlength="4000" :placeholder="placeholders[app.mode]" @input="app.kick(0.75)" @focus="app.kick(0.6)" @keydown.enter="onEnter" @paste="onPaste" />
+        <div class="prompt-row">
+          <button type="button" class="pill-btn photos-toggle" aria-controls="reference-picker" :aria-expanded="refsOpen" @click="refsOpen = !refsOpen">
+            <svg class="ic-s" aria-hidden="true"><use href="#i-clip" /></svg>
+            Фото<span v-if="app.refFiles.length" class="photo-count">{{ app.refFiles.length }}</span>
+            <svg class="fold" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+          </button>
+          <span v-if="app.refFiles.length && app.model.format_from_reference" class="pill-btn">По исходному кадру</span>
+          <button v-else type="button" class="pill-btn" aria-label="Формат" @click="app.openSheet('generationOptions', { field: 'format' })">
+            <i class="frame-ico" :style="{ width: app.format.w + 'px', height: app.format.h + 'px' }" /><span>{{ app.format.ratio }}</span>
+          </button>
+          <button v-if="app.mode === 'video'" type="button" class="pill-btn" @click="app.openSheet('generationOptions', { field: 'duration' })">
+            <svg class="ic-s" aria-hidden="true"><use href="#i-timer" /></svg><span>{{ app.durationOpt ? app.durationOpt.seconds : app.duration }} с</span>
+          </button>
+        </div>
+        <div id="reference-picker" class="ref-fold" :class="{ expanded: refsOpen }" :inert="!refsOpen" :aria-hidden="!refsOpen">
+          <div><ReferencePicker /></div>
+        </div>
+        <div class="prompt-assist">
+          <button type="button" class="assist-action" :disabled="app.improving" @click="app.improvePrompt()">
+            <svg class="ic-s" aria-hidden="true"><use href="#i-wand" /></svg>
+            {{ app.improving ? 'Улучшаем…' : 'Улучшить промпт' }}
+          </button>
+          <button v-if="app.improvementQuote" type="button" class="assist-price" aria-haspopup="dialog" aria-label="Условия улучшения промпта" @click="app.openSheet('generationOptions', { field: 'improvement' })">
+            {{ app.improvementQuote.free_remaining ? 'Бесплатно · ' + fmt(app.improvementQuote.free_remaining) : tok(app.improvementQuote.price) }}
+            <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
       </div>
-      <div class="prompt-assist">
-        <button type="button" class="assist-action" :disabled="app.improving" @click="app.improvePrompt()">
-          <svg class="ic-s" aria-hidden="true"><use href="#i-wand" /></svg>
-          {{ app.improving ? 'Улучшаем…' : 'Улучшить промпт' }}
-        </button>
-        <button v-if="app.improvementQuote" type="button" class="assist-price" aria-haspopup="dialog" aria-label="Условия улучшения промпта" @click="app.openSheet('generationOptions', { field: 'improvement' })">
-          {{ app.improvementQuote.free_remaining ? 'Бесплатно · ' + fmt(app.improvementQuote.free_remaining) : tok(app.improvementQuote.price) }}
-          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-      </div>
-    </div>
 
-    <button v-if="hasRef" type="button" class="generate" :disabled="!app.prompt.trim() || app.improving || app.busy" @click="app.start()">
-      <svg class="ic" aria-hidden="true"><use href="#i-spark" /></svg>
-      <strong>Сгенерировать</strong>
-      <span class="generate-price"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ fmt(app.cost) }}</span>
-    </button>
+      <button type="button" class="generate" :disabled="!app.prompt.trim() || app.improving || app.busy || app.refFiles.length > app.referenceLimit" @click="app.start()">
+        <svg class="ic" aria-hidden="true"><use href="#i-spark" /></svg>
+        <strong>Сгенерировать</strong>
+        <span class="generate-price"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ fmt(app.cost) }}</span>
+      </button>
+
+    </div>
 
     <ul v-if="['image', 'video'].includes(app.mode)" class="list glass">
       <li class="model-quality">
@@ -131,6 +135,7 @@ import { useApp } from '../stores/app'
 import { fmt, plural, tok, qualityLabel } from '../services/format'
 import { tg } from '../services/telegram'
 import BalanceButton from '../components/BalanceButton.vue'
+import ReferencePicker from '../components/ReferencePicker.vue'
 import LensBar from '../components/LensBar.vue'
 import Sticker from '../components/Sticker.vue'
 import NewsDeck from '../components/NewsDeck.vue'
@@ -143,8 +148,9 @@ const ago = (iso) => {
 
 export default {
   name: 'HomeView',
-  components: { BalanceButton, LensBar, Sticker, NewsDeck, MusicStudio },
+  components: { ReferencePicker, BalanceButton, LensBar, Sticker, NewsDeck, MusicStudio },
   data: () => ({
+    refsOpen: false,
     modes: [
       { id: 'image', label: 'Фото' }, { id: 'video', label: 'Видео' }, { id: 'song', label: 'Песня' }, { id: 'tools', label: 'Ещё' },
     ],
@@ -174,13 +180,15 @@ export default {
       return items.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 4)
     },
   },
+  watch: {
+    'app.referenceLimit'(limit) { if (this.app.refFiles.length > limit) this.refsOpen = true },
+  },
   methods: {
     fmt, plural, tok, qualityLabel,
-    pickRef(e) { const f = e.target.files[0]; e.target.value = ''; if (f) this.app.setRef(f) },
     onEnter(e) { if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.app.start() } },
     onPaste(e) {
-      const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/'))
-      if (f && this.hasRef) { e.preventDefault(); this.app.setRef(f) }
+      const f = [...(e.clipboardData?.files || [])].filter((x) => x.type.startsWith('image/'))
+      if (f.length && this.hasRef) { e.preventDefault(); this.refsOpen = true; this.app.addReferences(f) }
     },
     tool(t) {
       tg.haptic('light')
@@ -195,6 +203,13 @@ export default {
 </script>
 
 <style scoped>
+.composer-group { min-width: 0; display: grid; gap: 8px; }
+.photos-toggle .fold { width: 12px; height: 12px; transition: transform .18s; }
+.photos-toggle[aria-expanded=true] .fold { transform: rotate(180deg); }
+.photo-count { color: var(--color-accent); }
+.ref-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .22s ease-out; }
+.ref-fold.expanded { grid-template-rows: 1fr; }
+.ref-fold > div { overflow: hidden; min-height: 0; }
 .prompt-row { flex-wrap: wrap; }
 .generate { min-height: 60px; width: 100%; padding: 10px 20px; border: 0; border-radius: 20px; display: flex; justify-content: center; align-items: center; gap: 10px; background: linear-gradient(105deg,var(--plasma-1),var(--plasma-2)); color: var(--on-plasma); font: inherit; box-shadow: 0 8px 24px color-mix(in srgb,var(--plasma-2) 18%,transparent); transition: transform .18s, filter .2s, box-shadow .22s; }
 .generate strong { font-size: 1.08rem; }
@@ -225,6 +240,6 @@ export default {
   @keyframes enable-create { from { opacity:.62; transform:translateY(2px); } }
 }
 @media (prefers-reduced-motion: reduce) {
-  .generate, .assist-action, .assist-price { transition: none; }
+  .generate, .assist-action, .assist-price, .ref-fold, .photos-toggle .fold { transition: none; }
 }
 </style>

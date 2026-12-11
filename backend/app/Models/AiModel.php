@@ -154,6 +154,22 @@ class AiModel extends Model
         return $this->option('durations') ?: ($this->kind === 'video' ? [5 => 1, 10 => 2] : []);
     }
 
+    public function referenceLimit(): int
+    {
+        if ($this->kind === 'image' && (in_array($this->driver, ['openai', 'fake'], true) || $this->isKieImage15())) {
+            return 4;
+        }
+        if ($this->kind === 'video' && in_array($this->driver, ['kie', 'fake'], true)) {
+            return match ($this->option('family')) {
+                'seedance' => 4,
+                'veo', 'kling' => 2,
+                default => 1,
+            };
+        }
+
+        return 1;
+    }
+
     public function isKieImage15(): bool
     {
         return $this->kind === 'image' && $this->driver === 'kie'

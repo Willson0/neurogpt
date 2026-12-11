@@ -65,6 +65,20 @@ class KieTest extends TestCase
         Http::assertSent(fn ($r) => str_contains($r->url(), '/sendVideo'));
     }
 
+    public function test_multiple_references_are_validated_sent_and_cleaned_up(): void
+    {
+        $this->fakeKie(['state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.test/out.mp4']])]);
+        $this->user(1, 200);
+        $files = array_map(fn ($i) => UploadedFile::fake()->image("ref-$i.jpg", 80 + $i, 80), range(1, 4));
+        $params = ['kind' => 'video', 'prompt' => 'Animate', 'references' => $files];
+        $this->as(1)->post('/api/generations', $params + ['model' => 'veo-lite'])->assertUnprocessable();
+        $this->assertSame(200, User::findOrFail(1)->balance);
+        $this->as(1)->post('/api/generations', $params + ['model' => 'seedance-mini'])->assertCreated();
+        $this->assertCount(4, $this->sent[0]['input']['reference_image_urls']);
+        $this->assertArrayNotHasKey('first_frame_url', $this->sent[0]['input']);
+        $this->assertSame([], Storage::disk('local')->allFiles('inputs'));
+    }
+
     public function test_request_bodies_match_each_model_family(): void
     {
         $this->fakeKie(['state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.test/out.mp4']])]);

@@ -33,6 +33,7 @@ class BootstrapController extends Controller
                 'id' => $m->slug, 'catalog_id' => $m->id, 'name' => $m->name, 'hint' => $m->hint, 'price' => $m->price,
                 'badge' => $m->badge, 'fast' => $m->is_fast, 'min_plan' => $m->min_plan, 'is_sub' => $m->min_plan !== 'free',
                 'bot_model' => $m->bot_model_id !== null,
+                'reference_limit' => $m->referenceLimit(),
                 'quality_rates' => $rates = $m->qualityRates(),
                 'formats' => $m->formats(),
                 ...($m->kind === 'video' ? [

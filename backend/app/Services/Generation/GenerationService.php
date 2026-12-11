@@ -56,6 +56,10 @@ class GenerationService
             throw new ModelLocked($model->min_plan);
         }
 
+        $references = $data['references'] ?? [];
+        if (count($references) > $model->referenceLimit()) {
+            throw ValidationException::withMessages(['references' => 'Эта модель принимает до '.$model->referenceLimit().' фото']);
+        }
         $prompt = trim((string) ($data['prompt'] ?? ''));
         $params = $this->params($kind, $model, $toolCfg, $data, $prompt);
 
@@ -86,7 +90,7 @@ class GenerationService
 
         $inputPath = isset($data['music'])
             ? $this->storeMusic($user, $file, $data['music_uploads'] ?? [])
-            : $this->storeInput($user, $file, $data['source_generation_id'] ?? null);
+            : $this->storeInput($user, $file, $data['source_generation_id'] ?? null, $references);
 
         try {
             $created = DB::transaction(function () use ($user, $kind, $model, $photoset, $tool, $prompt, $params, $inputPath, $unit, $count) {
@@ -231,10 +235,22 @@ class GenerationService
         return $dir;
     }
 
+    /** The first file remains the admin preview and the shared input identifier. */
+    public static function referencePaths(?string $first): array
+    {
+        if ($first === null) {
+            return [];
+        }
+
+        return str_ends_with(dirname($first), '.refs') ? (glob(dirname($first).'/*') ?: [$first]) : [$first];
+    }
+
     public static function removeInput(string $path): void
     {
         $disk = Storage::disk('local');
-        if ($disk->directoryExists($path)) {
+        if (str_ends_with(dirname($path), '.refs')) {
+            $disk->deleteDirectory(dirname($path));
+        } elseif ($disk->directoryExists($path)) {
             $disk->deleteDirectory($path);
         } else {
             $disk->delete($path);
@@ -264,17 +280,28 @@ class GenerationService
     }
 
     /** Saves the upload (re-encoded, metadata stripped) or copies the user's own finished picture. */
-    private function storeInput(User $user, ?UploadedFile $file, ?int $sourceId): ?string
+    private function storeInput(User $user, ?UploadedFile $file, ?int $sourceId, array $references): ?string
     {
-        if ($file) {
-            $image = ImageNormalizer::upload($file->getRealPath());
-            if (! @getimagesizefromstring($image->bytes)) {
-                throw ValidationException::withMessages(['file' => 'Не получилось прочитать фото, попробуйте другое']);
+        $files = $references ?: ($file ? [$file] : []);
+        if ($files) {
+            $dir = 'inputs/'.$user->id.'/'.Str::uuid().'.refs';
+            $first = null;
+            $disk = Storage::disk('local');
+            try {
+                foreach ($files as $index => $upload) {
+                    $image = ImageNormalizer::upload($upload->getRealPath());
+                    $path = $dir.'/'.$index.'.'.$image->extension;
+                    if (! @getimagesizefromstring($image->bytes) || ! $disk->put($path, $image->bytes)) {
+                        throw ValidationException::withMessages(['file' => 'Не удалось сохранить фото']);
+                    }
+                    $first ??= $path;
+                }
+            } catch (Throwable $e) {
+                $disk->deleteDirectory($dir);
+                throw $e;
             }
-            $path = 'inputs/'.$user->id.'/'.Str::uuid().'.'.$image->extension;
-            Storage::disk('local')->put($path, $image->bytes);
 
-            return $path;
+            return $first;
         }
 
         if (! $sourceId) {
@@ -312,7 +339,8 @@ class GenerationService
             return true;
         });
 
-        if ($cancelled && isset($g->params['music']) && $g->input_path) {
+        if ($cancelled && $g->input_path && ! Generation::where('input_path', $g->input_path)
+            ->whereIn('status', ['queued', 'processing'])->exists()) {
             self::removeInput($g->input_path);
         }
 

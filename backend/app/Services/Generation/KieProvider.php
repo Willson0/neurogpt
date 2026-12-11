@@ -66,9 +66,12 @@ class KieProvider implements AsyncProvider, Provider
 
     public function submit(Generation $generation, AiModel $model, ?string $inputPath): string
     {
-        $payload = isset($generation->params['music'])
-            ? $this->musicRequest($generation, $inputPath)
-            : ['model' => $model->provider_model, 'input' => $this->input($generation, $model, $inputPath ? $this->upload($inputPath, $generation) : null)];
+        if (isset($generation->params['music'])) {
+            $payload = $this->musicRequest($generation, $inputPath);
+        } else {
+            $urls = array_map(fn ($path) => $this->upload($path, $generation), GenerationService::referencePaths($inputPath));
+            $payload = ['model' => $model->provider_model, 'input' => $this->input($generation, $model, $urls)];
+        }
         if ($model->isKieImage15()) {
             $payload['model'] = $inputPath ? 'gpt-image/1.5-image-to-image' : 'gpt-image/1.5-text-to-image';
         }
@@ -187,8 +190,9 @@ class KieProvider implements AsyncProvider, Provider
     }
 
     /** The request body differs per model family; see the model pages under docs.kie.ai/market. */
-    private function input(Generation $g, AiModel $model, ?string $imageUrl): array
+    private function input(Generation $g, AiModel $model, array $imageUrls): array
     {
+        $imageUrl = $imageUrls[0] ?? null;
         $opt = $model->options ?? [];
         $quality = $g->params['quality'] ?? null;
         if ($quality !== null && $quality !== 'default') {
@@ -201,7 +205,7 @@ class KieProvider implements AsyncProvider, Provider
                 'prompt' => $prompt,
                 'quality' => $quality ?? 'medium',
                 'aspect_ratio' => match ($format) { '9:16' => '2:3', '16:9' => '3:2', default => $format },
-                'input_urls' => $imageUrl ? [$imageUrl] : null,
+                'input_urls' => $imageUrls ?: null,
             ]);
         }
         $duration = (int) ($g->params['duration'] ?? $opt['duration'] ?? array_key_first($model->durations()) ?? 5);
@@ -216,7 +220,7 @@ class KieProvider implements AsyncProvider, Provider
                 'duration' => in_array($duration, [4, 6, 8], true) ? $duration : 8,
                 'enable_translation' => true,
                 'generation_type' => $imageUrl ? 'FIRST_AND_LAST_FRAMES_2_VIDEO' : 'TEXT_2_VIDEO',
-                'image_urls' => $imageUrl ? [$imageUrl] : null,
+                'image_urls' => $imageUrls ?: null,
             ], fn ($v) => $v !== null),
             'kling' => array_filter([
                 'prompt' => $prompt,
@@ -225,7 +229,7 @@ class KieProvider implements AsyncProvider, Provider
                 'aspect_ratio' => $imageUrl ? null : $format,
                 'mode' => $opt['mode'] ?? 'std',
                 'multi_shots' => false,
-                'image_urls' => $imageUrl ? [$imageUrl] : null,
+                'image_urls' => $imageUrls ?: null,
             ], fn ($v) => $v !== null),
             'seedance' => array_filter([
                 'prompt' => $prompt,
@@ -233,7 +237,8 @@ class KieProvider implements AsyncProvider, Provider
                 'aspect_ratio' => $format,
                 'duration' => max(4, min(15, $duration)),
                 'generate_audio' => true,
-                'first_frame_url' => $imageUrl,
+                'first_frame_url' => count($imageUrls) === 1 ? $imageUrl : null,
+                'reference_image_urls' => count($imageUrls) > 1 ? $imageUrls : null,
             ], fn ($v) => $v !== null),
             'wan' => array_filter([
                 'prompt' => $prompt,

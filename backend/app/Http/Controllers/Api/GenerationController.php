@@ -54,6 +54,10 @@ class GenerationController extends Controller
 
     public function store(Request $request, GenerationService $service)
     {
+        $photoRules = [
+            'file', 'max:'.config('neurogpt.upload_max_kb'), 'mimetypes:image/jpeg,image/png,image/webp',
+            'dimensions:min_width=64,min_height=64,max_width=8192,max_height=8192',
+        ];
         $data = $request->validate([
             'kind' => ['required', Rule::in(['image', 'video', 'song', 'tool'])],
             'model' => ['nullable', 'string', 'max:32', 'regex:/^[a-z0-9_-]+$/'],
@@ -68,11 +72,14 @@ class GenerationController extends Controller
             'style' => ['nullable', 'string', 'max:32'],
             'negative' => ['nullable', 'string', 'max:500'],
             'source_generation_id' => ['nullable', 'integer'],
-            'file' => [
-                'nullable', 'file', 'max:'.config('neurogpt.upload_max_kb'), 'mimetypes:image/jpeg,image/png,image/webp',
-                'dimensions:min_width=64,min_height=64,max_width=8192,max_height=8192',
-            ],
+            'file' => ['nullable', ...$photoRules],
+            'references' => ['sometimes', 'array', 'list', 'min:1', 'max:4', 'prohibits:file,photoset_id,source_generation_id', 'prohibited_unless:kind,image,video'],
+            'references.*' => ['required', ...$photoRules],
         ], [
+            'references.max' => 'Можно добавить до четырёх фото',
+            'references.*.max' => 'Фото превышает допустимый размер',
+            'references.*.mimetypes' => 'Подойдёт JPG, PNG или WebP',
+            'references.*.dimensions' => 'Сторона фото должна быть от 64 до 8192 пикселей',
             'file.max' => 'Фото больше 10 МБ',
             'file.mimetypes' => 'Подойдёт JPG, PNG или WebP',
             'file.dimensions' => 'Фото слишком маленькое или слишком большое',

@@ -8,9 +8,11 @@
     <template v-if="field === 'improvement' && quote">
       <div class="quota">
         <span class="quota-icon"><svg class="ic" aria-hidden="true"><use href="#i-wand" /></svg></span>
-        <div><small>Бесплатно сегодня</small><strong>{{ quote.free_remaining }} <em>{{ plural(quote.free_remaining, 'улучшение', 'улучшения', 'улучшений') }}</em></strong></div>
+        <div class="quota-stats"><small>Бесплатные улучшения</small><strong>{{ quote.free_remaining }} <em v-if="quote.daily_limit">из {{ quote.daily_limit }}</em></strong></div>
+        <div v-if="quote.daily_limit" class="quota-track" aria-hidden="true"><i :style="{ width: 100 * quote.free_remaining / quote.daily_limit + '%' }" /></div>
+        <small v-if="quote.daily_limit && quote.resets_at" class="reset">Обновление лимита · {{ resetLabel }}</small>
       </div>
-      <div class="receipt"><span>После бесплатных</span><b><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ tok(quote.price) }}</b></div>
+      <div class="receipt"><span>{{ quote.free_remaining ? 'После бесплатных' : 'За улучшение' }}</span><b><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ tok(quote.price) }}</b></div>
     </template>
 
     <template v-else-if="field === 'duration'">
@@ -46,17 +48,21 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useApp } from '../stores/app'
-import { qualityLabel, tok, plural } from '../services/format'
+import { qualityLabel, tok } from '../services/format'
 const props = defineProps({ field: { type: String, required: true } })
 const app = useApp()
 const titles = { format: 'Формат кадра', duration: 'Длительность видео', quality: 'Качество', improvement: 'Улучшения промпта' }
 const quote = computed(() => app.improvementQuote)
+const resetLabel = computed(() => quote.value?.resets_at && new Intl.DateTimeFormat('ru', {
+  day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+}).format(new Date(quote.value.resets_at)))
 const index = computed(() => Math.max(0, app.durations.indexOf(app.durationOpt)))
 const last = computed(() => Math.max(0, app.durations.length - 1))
 const progress = computed(() => 100 * index.value / Math.max(1, last.value))
 const closeButton = ref(null)
 let trigger
 onMounted(() => {
+  if (props.field === 'improvement') app.refreshImprovementQuote()
   trigger = document.activeElement
   closeButton.value?.focus({ preventScroll: true })
 })
@@ -96,28 +102,33 @@ function choose(id) {
 .radio:has(i) { border-color:var(--color-accent); }
 .radio i { width:8px; height:8px; background:var(--color-accent); border-radius:50%; }
 .quota,.duration-card { padding:18px; border-radius:20px; background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--plasma-2) 12%,transparent),transparent 74%),var(--color-surface-2); border:1px solid var(--color-rule); }
-.quota { display:flex; gap:12px; align-items:center; }
+.quota { display:grid; grid-template-columns:auto 1fr; gap:8px 12px; align-items:center; }
+.quota-track,.reset { grid-column:1/-1; }
+.quota-track { height:6px; border-radius:99px; overflow:hidden; background:var(--color-rule); margin-top:5px; }
+.quota-track i { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,var(--plasma-1),var(--plasma-2)); }
 .quota-icon { width:48px; height:48px; background:var(--wash); }
 .quota strong { display:block; font-size:1.7rem; line-height:1.15; font-variant-numeric:tabular-nums; }
 .quota strong em { font:inherit; font-size:.62em; }
 .receipt { padding:0 6px 6px; }
 .receipt b { display:flex; align-items:center; gap:6px; }
-.value-track { position:relative; height:36px; margin:0 22px; }
+.value-track { position:relative; height:36px; margin:0 19px; }
 .value-track output { position:absolute; left:var(--position); top:0; transform:translateX(-50%); padding:3px 9px; white-space:nowrap; border-radius:9px; background:var(--color-ink); color:var(--color-page); font-weight:600; font-variant-numeric:tabular-nums; }
 .value-track output::after { content:""; position:absolute; bottom:-4px; left:calc(50% - 4px); width:8px; height:8px; transform:rotate(45deg); background:inherit; }
 .slider { height:50px; position:relative; }
 .rail { position:absolute; inset:6px 0; border-radius:99px; overflow:hidden; background:var(--color-rule); }
-.rail-inner { position:absolute; inset:0 20px; }
-.fill { position:absolute; inset:0 auto 0 -20px; width:calc(var(--position) + 20px); background:linear-gradient(100deg,var(--plasma-1),var(--plasma-2)); }
+.rail-inner { position:absolute; inset:0 19px; }
+.fill { position:absolute; inset:0 auto 0 -19px; width:calc(var(--position) + 38px); border-radius:99px; background:linear-gradient(100deg,var(--plasma-1),var(--plasma-2)); }
 .stop,.thumb { position:absolute; top:50%; transform:translate(-50%,-50%); border-radius:50%; }
 .stop { width:4px; height:4px; background:color-mix(in srgb,var(--color-ink) 35%,transparent); }
-.thumb { left:var(--position); width:32px; height:32px; background:#fff; box-shadow:0 2px 6px #0004; transition:scale .16s; }
-.slider:active .thumb { scale:1.06; }
+.thumb { left:var(--position); width:38px; height:38px; background:#fff; box-shadow:0 2px 6px #0004;  }
+
 .slider input { position:absolute; inset:0; margin:0; width:100%; height:100%; opacity:0; cursor:pointer; appearance:none; touch-action:pan-y; }
-.slider input::-webkit-slider-thumb { appearance:none; width:40px; height:40px; }
-.slider input::-moz-range-thumb { width:40px; height:40px; border:0; }
+.slider input::-webkit-slider-thumb { appearance:none; width:38px; height:38px; }
+.slider input::-moz-range-thumb { width:38px; height:38px; border:0; }
 .slider:has(input:focus-visible) .rail { outline:2px solid var(--color-focus); outline-offset:2px; }
 @media (prefers-reduced-motion:no-preference) {
+ .thumb,.value-track output { transition:left .13s ease-out; }
+ .fill { transition:width .13s ease-out; }
  .formats button,.qualities button,.quota,.duration-card,.receipt { animation:option-in .32s var(--ease-out) backwards; animation-delay:calc(var(--order,0)*35ms); }
  @keyframes option-in { from { opacity:0; transform:translateY(8px) scale(.98); } }
 }

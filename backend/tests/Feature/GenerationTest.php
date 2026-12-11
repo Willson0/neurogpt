@@ -75,6 +75,31 @@ class GenerationTest extends TestCase
         $this->as(1)->postJson('/api/generations', ['kind' => 'video', 'prompt' => 'волны'])->assertCreated()->assertJsonPath('data.0.cost', 20);
     }
 
+    public function test_image_gateway_receives_four_references_in_selected_order(): void
+    {
+        $this->user(1, 100);
+        $model = AiModel::where('kind', 'image')->where('slug', 'detail')->firstOrFail();
+        $model->update(['driver' => 'openai']);
+        config([
+            'neurogpt.providers.openai.api_key' => 'test',
+            'neurogpt.providers.openai.base_url' => 'https://gateway.example.test/v1',
+            'neurogpt.providers.openai.image_edit' => 'image_url',
+        ]);
+        $files = array_map(fn ($w) => UploadedFile::fake()->image("ref-$w.jpg", $w, 80), range(81, 84));
+        Http::fake(['gateway.example.test/*' => Http::response(['data' => [['b64_json' => base64_encode($files[0]->getContent())]]])]);
+        $params = ['kind' => 'image', 'model' => 'detail', 'prompt' => 'Compose'];
+        $this->as(1)->post('/api/generations', $params + ['references' => [...$files, $files[0]]])->assertUnprocessable();
+        $this->as(1)->post('/api/generations', $params + ['references' => $files])->assertCreated();
+        Http::assertSent(function ($request) {
+            if (! str_ends_with($request->url(), '/images/generations')) {
+                return false;
+            }
+            $widths = array_map(fn ($uri) => getimagesizefromstring(base64_decode(explode(',', $uri, 2)[1]))[0], $request['image_url']);
+
+            return $widths === [81, 82, 83, 84];
+        });
+    }
+
     public function test_image_quality_is_charged_per_result(): void
     {
         $this->user(1, 100);

@@ -77,9 +77,10 @@ class OpenAiProvider implements Provider
             : match ($format) { '9:16', '2:3' => '1024x1536', '16:9', '3:2' => '1536x1024', default => '1024x1024' };
         $prompt = $generation->providerPrompt();
 
+        $paths = GenerationService::referencePaths($inputPath);
         if ($inputPath && config('neurogpt.providers.openai.image_edit') === 'image_url') {
             // Gateways such as HydraAI take the source picture as a data URI in a JSON field.
-            $mime = mime_content_type($inputPath) ?: 'image/png';
+            $urls = array_map(fn ($path) => 'data:'.mime_content_type($path).';base64,'.base64_encode(file_get_contents($path)), $paths);
             $res = ProviderJournal::request('openai', 'image_edit', $this->http(), fn ($http) => $http->post('/images/generations', [
                 'model' => $model->provider_model,
                 'prompt' => $prompt,
@@ -87,12 +88,15 @@ class OpenAiProvider implements Provider
                 'size' => $size,
                 'n' => 1,
                 'response_format' => 'b64_json',
-                'image_url' => 'data:'.$mime.';base64,'.base64_encode(file_get_contents($inputPath)),
+                'image_url' => count($urls) === 1 ? $urls[0] : $urls,
             ]), $model, $generation)->throw()->json();
         } elseif ($inputPath) {
             // Photoset: the user's photo is the base of the edit.
-            $res = ProviderJournal::request('openai', 'image_edit', $this->http(), fn ($http) => $http->asMultipart()
-                ->attach('image', file_get_contents($inputPath), basename($inputPath))
+            $request = $this->http()->asMultipart();
+            foreach ($paths as $path) {
+                $request->attach(count($paths) === 1 ? 'image' : 'image[]', file_get_contents($path), basename($path));
+            }
+            $res = ProviderJournal::request('openai', 'image_edit', $request, fn ($http) => $http
                 ->post('/images/edits', [
                     ['name' => 'model', 'contents' => $model->provider_model],
                     ['name' => 'prompt', 'contents' => $prompt],

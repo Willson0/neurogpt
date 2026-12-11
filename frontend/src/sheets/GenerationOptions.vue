@@ -47,7 +47,6 @@
         </span>
         <span class="total" :aria-label="tok(app.qualityCost(rate))"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ fmt(app.qualityCost(rate)) }}</span>
       </button>
-      <p v-if="app.mode === 'image'" class="export-note">Если модель выдаёт другой размер, фото масштабируется с обрезкой по центру.</p>
     </div>
   </div>
 </template>
@@ -104,7 +103,6 @@ function choose(id) {
 .formats small,.quality-rate,.ends,.quota small,.receipt>span { color:var(--color-muted); font-size:var(--text-cap); }
 .selected { position:absolute; top:5px; right:5px; display:grid; place-items:center; width:17px; height:17px; border-radius:50%; color:var(--color-accent-ink); background:var(--color-accent); }
 .selected svg { width:12px; height:12px; }
-.export-note { font-size:var(--text-cap); color:var(--color-muted); margin:var(--space-2xs) var(--space-xs) 0; }
 .quality-label { display:grid; overflow-wrap:anywhere; gap:var(--space-3xs); }
 .total { display:flex; align-items:center; gap:var(--space-2xs); font-weight:600; font-variant-numeric:tabular-nums; }
 .total .token { width:17px; height:17px; }

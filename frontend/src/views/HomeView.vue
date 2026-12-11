@@ -77,7 +77,7 @@
           <svg class="chev" aria-hidden="true"><use href="#i-chev" /></svg>
         </button>
         <button type="button" class="row quality-choice" :disabled="Object.keys(app.model.quality_rates || {}).length < 2" @click="app.openSheet('generationOptions', { field: 'quality' })">
-          <span class="t"><span>Качество</span><b>{{ qualityLabel(app.quality) }}</b></span>
+          <span class="t"><span>{{ app.mode === 'image' ? 'Разрешение' : 'Качество' }}</span><b>{{ app.mode === 'image' ? resolutionLabel(app.quality) : qualityLabel(app.quality) }}</b></span>
           <svg v-if="Object.keys(app.model.quality_rates || {}).length > 1" class="chev" aria-hidden="true"><use href="#i-chev" /></svg>
         </button>
       </li>
@@ -132,7 +132,7 @@
 
 <script>
 import { useApp } from '../stores/app'
-import { fmt, plural, tok, qualityLabel } from '../services/format'
+import { fmt, plural, tok, qualityLabel, resolutionLabel } from '../services/format'
 import { tg } from '../services/telegram'
 import BalanceButton from '../components/BalanceButton.vue'
 import ReferencePicker from '../components/ReferencePicker.vue'
@@ -185,7 +185,7 @@ export default {
     'app.referenceLimit'(limit) { if (this.app.refFiles.length > limit) this.refsOpen = true },
   },
   methods: {
-    fmt, plural, tok, qualityLabel,
+    fmt, plural, tok, qualityLabel, resolutionLabel,
     onEnter(e) { if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.app.start() } },
     onPaste(e) {
       const f = [...(e.clipboardData?.files || [])].filter((x) => x.type.startsWith('image/'))

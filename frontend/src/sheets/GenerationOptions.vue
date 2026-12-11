@@ -1,7 +1,7 @@
 <template>
   <div class="option-panel">
     <header>
-      <h3 id="sheetTitle">{{ titles[field] }}</h3>
+      <h3 id="sheetTitle">{{ field === 'quality' && app.mode === 'image' ? 'Разрешение' : titles[field] }}</h3>
       <button ref="closeButton" class="dismiss" type="button" aria-label="Закрыть" @click="app.closeSheet()"><svg class="ic-s" aria-hidden="true"><use href="#i-close" /></svg></button>
     </header>
 
@@ -40,19 +40,21 @@
       <button v-for="([id, rate],i) in Object.entries(app.model.quality_rates || {})" :key="id" type="button" :aria-pressed="id === app.quality" :style="{ '--order': i }" @click="choose(id)">
         <span class="radio"><i v-if="id === app.quality" /></span>
         <span class="quality-label">
-          <b>{{ qualityLabel(id) }}</b>
+          <b>{{ app.mode === 'image' ? resolutionLabel(id) : qualityLabel(id) }}</b>
+          <small v-if="app.mode === 'image'" class="quality-rate">{{ pixelSize(app.model.resolutions[id], app.format.ratio) }} пикс.</small>
           <small v-if="app.mode === 'video'" class="quality-rate">{{ app.durationOpt?.seconds }} с × {{ fmt(rate) }} ток./с</small>
           <small v-else-if="app.count > 1" class="quality-rate">{{ app.count }} фото × {{ fmt(Math.ceil(rate)) }} ток.</small>
         </span>
         <span class="total" :aria-label="tok(app.qualityCost(rate))"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ fmt(app.qualityCost(rate)) }}</span>
       </button>
+      <p v-if="app.mode === 'image'" class="export-note">Если модель выдаёт другой размер, фото масштабируется с обрезкой по центру.</p>
     </div>
   </div>
 </template>
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useApp } from '../stores/app'
-import { fmt, qualityLabel, tok } from '../services/format'
+import { fmt, pixelSize, qualityLabel, resolutionLabel, tok } from '../services/format'
 const props = defineProps({ field: { type: String, required: true } })
 const app = useApp()
 const titles = { format: 'Формат кадра', duration: 'Длительность видео', quality: 'Качество', improvement: 'Улучшения промпта' }
@@ -87,6 +89,9 @@ function choose(id) {
 .option-panel button { cursor:pointer; }
 .formats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }
 .formats button,.qualities button { position:relative; border:1px solid var(--color-rule); border-radius:16px; color:var(--color-ink); background:var(--color-surface-2); transition:transform .18s, border-color .2s, background .2s; }
+.formats:has(button:nth-child(5)) { grid-template-columns:repeat(6,minmax(0,1fr)); }
+.formats:has(button:nth-child(5)) button { grid-column:span 2; }
+.formats:has(button:nth-child(5)) button:nth-child(n+4) { grid-column:span 3; }
 .formats button { display:grid; min-width:0; justify-items:center; align-content:start; padding:14px 2px 12px; }
 .formats button:hover,.qualities button:hover { border-color:var(--color-accent); }
 .formats button:active,.qualities button:active { transform:scale(.97); }
@@ -99,6 +104,7 @@ function choose(id) {
 .formats small,.quality-rate,.ends,.quota small,.receipt>span { color:var(--color-muted); font-size:var(--text-cap); }
 .selected { position:absolute; top:5px; right:5px; display:grid; place-items:center; width:17px; height:17px; border-radius:50%; color:var(--color-accent-ink); background:var(--color-accent); }
 .selected svg { width:12px; height:12px; }
+.export-note { font-size:var(--text-cap); color:var(--color-muted); margin:var(--space-2xs) var(--space-xs) 0; }
 .quality-label { display:grid; overflow-wrap:anywhere; gap:var(--space-3xs); }
 .total { display:flex; align-items:center; gap:var(--space-2xs); font-weight:600; font-variant-numeric:tabular-nums; }
 .total .token { width:17px; height:17px; }

@@ -36,6 +36,7 @@ class BootstrapController extends Controller
                 'reference_limit' => $m->referenceLimit(),
                 'video_reference' => $m->acceptsVideoReference(),
                 'quality_rates' => $rates = $m->qualityRates(),
+                ...($m->kind === 'image' ? ['resolutions' => \App\Services\Generation\ImageResolution::PRESETS] : []),
                 'formats' => $m->formats(),
                 ...($m->kind === 'video' ? [
                     'durations' => collect($m->videoSeconds())->map(fn ($sec) => ['seconds' => $sec, 'price' => (int) ceil(round(reset($rates) * $sec, 2))]),

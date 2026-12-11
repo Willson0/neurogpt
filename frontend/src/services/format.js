@@ -26,6 +26,16 @@ export const checkImage = (file, maxMb = 10) => {
   return null
 }
 
+export function resolutionLabel(key) {
+  return ({ hd: 'HD', fhd: 'Full HD', '2k': '2K', qhd: 'QHD', '4k': '4K' })[key] || key
+}
+
+export function pixelSize(edge, ratio) {
+  const [w, h] = ratio.split(':').map(Number)
+  const short = Math.round(edge * Math.min(w, h) / Math.max(w, h))
+  return w >= h ? `${edge} × ${short}` : `${short} × ${edge}`
+}
+
 export function qualityLabel(value) {
   const names = { default: 'Стандарт', low: 'Базовое', medium: 'Среднее', high: 'Высокое', std: '720p', pro: '1080p', '4k': '4K' }
   return Object.hasOwn(names, value) ? names[value] : value

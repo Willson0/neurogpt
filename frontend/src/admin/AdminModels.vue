@@ -36,28 +36,34 @@
             </div>
           </div>
           <div v-if="['image', 'video'].includes(m.kind)" class="adm-sub quality-editor" data-admin-search-context="model-video">
-            <span class="ctl-label">Качество</span>
-            <p class="adm-note">Отметьте вариант по умолчанию. Для каждого укажите код провайдера и цену.</p>
-            <datalist id="quality-codes">
+            <span v-if="kind === 'image'" class="ctl-label" data-admin-search-context="model">Разрешение фото</span>
+            <span v-else class="ctl-label">Качество</span>
+            <p v-if="kind === 'image'" class="adm-note">Отметьте разрешение по умолчанию. Размер указан по длинной стороне.</p>
+            <p v-else class="adm-note">Отметьте вариант по умолчанию. Для каждого укажите код провайдера и цену.</p>
+            <datalist v-if="kind === 'video'" id="quality-codes">
               <option v-for="code in suggestions" :key="code" :value="code">{{ qualityLabel(code) }}</option>
             </datalist>
             <div v-if="f.rates.length" class="rate-head adm-note" aria-hidden="true">
-              <span>Код</span><span>{{ unit }}</span>
+              <span>{{ kind === 'image' ? 'Размер' : 'Код' }}</span><span>{{ unit }}</span>
             </div>
             <div v-for="(row, i) in f.rates" :key="i" class="rate-row">
               <label class="default-choice">
-                <input v-model="f.preferred" type="radio" name="default-quality" :value="i" :aria-label="'По умолчанию — ' + (qualityLabel(row.key) || i + 1)">
+                <input v-model="f.preferred" type="radio" name="default-quality" :value="i" :aria-label="'По умолчанию — ' + (kind === 'image' ? resolutionLabel(row.key) : qualityLabel(row.key) || i + 1)">
               </label>
               <label class="adm-f">
-                <input ref="codes" v-model.trim="row.key" :aria-label="'Код качества ' + (i + 1)" list="quality-codes" required maxlength="32" pattern="(?![0-9]+$)[a-zA-Z0-9][a-zA-Z0-9._\-]*" :placeholder="m.kind === 'video' ? '720p' : 'high'">
+                <select v-if="kind === 'image'" ref="codes" v-model="row.key" :aria-label="'Разрешение ' + (i + 1)" required>
+                  <option v-for="(edge, key) in resolutions" :key="key" :value="key" :disabled="key !== row.key && f.rates.some(r => r.key === key)">{{ resolutionLabel(key) }}</option>
+                </select>
+                <input v-else ref="codes" v-model.trim="row.key" :aria-label="'Код качества ' + (i + 1)" list="quality-codes" required maxlength="32" pattern="(?![0-9]+$)[a-zA-Z0-9][a-zA-Z0-9._\-]*" placeholder="720p">
               </label>
               <label class="adm-f">
                 <input v-model.number="row.price" :aria-label="unit + ' — ' + (row.key || i + 1)" type="number" inputmode="decimal" min="0" max="1000000" step="0.01" :required="row.key !== row.original" :placeholder="row.key === row.original ? String(row.suggested) : ''">
               </label>
-              <button type="button" class="x" :disabled="f.rates.length === 1" :aria-label="'Убрать качество ' + (row.key || i + 1)" @click="removeRate(i)"><svg class="ic-s" aria-hidden="true"><use href="#i-close" /></svg></button>
+              <button type="button" class="x" :disabled="f.rates.length === 1" :aria-label="kind === 'image' ? 'Убрать ' + resolutionLabel(row.key) : 'Убрать качество ' + (row.key || i + 1)" @click="removeRate(i)"><svg class="ic-s" aria-hidden="true"><use href="#i-close" /></svg></button>
+              <small v-if="kind === 'image'" class="adm-note edge">{{ resolutions[row.key] }} пикс.</small>
             </div>
             <p v-if="duplicate" class="err-text" role="alert">Коды качества должны отличаться.</p>
-            <button type="button" class="adm-btn soft sm add-rate" :disabled="f.rates.length >= 12" @click="addRate"><svg class="ic-s" aria-hidden="true"><use href="#i-add" /></svg>Добавить качество</button>
+            <button type="button" class="adm-btn soft sm add-rate" :disabled="kind === 'image' ? !nextResolution : f.rates.length >= 12" @click="addRate"><svg class="ic-s" aria-hidden="true"><use href="#i-add" /></svg>{{ kind === 'image' ? 'Добавить разрешение' : 'Добавить качество' }}</button>
           </div>
           <div v-if="m.kind === 'video'" class="adm-sub">
             <label class="adm-check video-switch">
@@ -89,7 +95,7 @@
 </template>
 
 <script>
-import { qualityLabel } from '../services/format'
+import { qualityLabel, resolutionLabel } from '../services/format'
 import { adminApi } from '../services/api'
 import { section, DRIVERS, toPairs, fromPairs } from './shared'
 
@@ -107,19 +113,19 @@ export default {
       song: 'Цена за один запрос Suno со всеми вариантами. Вкладка «Песня» включается в разделе «Настройки».',
     },
     plans: { free: 'Всем', sub: 'Любая подписка' }, driverNames: DRIVERS, drivers: [], ratios: ['16:9', '9:16', '1:1'],
-    kind: 'image', models: [], edit: null, f: {}, confirming: false,
+    resolutions: {}, kind: 'image', models: [], edit: null, f: {}, confirming: false,
   }),
   computed: {
     list() { return this.models.filter((m) => m.kind === this.kind) },
     videoSupported() { return ['kie', 'fake'].includes(this.f.driver) && fromPairs(this.f.extra).family === 'seedance' },
     unit() { return this.kind === 'video' ? 'Ток./сек.' : 'Ток./фото' },
     suggestions() {
-      if (this.kind === 'image') return this.f.driver === 'kie' ? ['medium', 'high'] : ['low', 'medium', 'high']
       const family = fromPairs(this.f.extra).family
       if (family === 'kling') return ['std', 'pro', '4K']
       if (family === 'seedance') return ['480p', '720p']
       return ['720p', '1080p', '4k']
     },
+    nextResolution() { return Object.keys(this.resolutions).find(key => !this.f.rates.some(r => r.key === key)) },
     duplicate() { return new Set(this.f.rates.map(r => r.key)).size !== this.f.rates.length },
   },
   async mounted() {
@@ -130,8 +136,8 @@ export default {
     else this.toggle(this.list[0])
   },
   methods: {
-    qualityLabel,
-    load() { return this.fetch(async () => { const r = await adminApi.list('models'); this.models = r.data; this.drivers = r.drivers }) },
+    qualityLabel, resolutionLabel,
+    load() { return this.fetch(async () => { const r = await adminApi.list('models'); this.models = r.data; this.resolutions = r.resolutions; this.drivers = r.drivers }) },
     toggle(m) {
       if (this.edit === m) return this.cancel()
       this.cancel()
@@ -142,7 +148,7 @@ export default {
         is_active: m.is_active, is_fast: m.is_fast, driver: m.driver, provider_model: m.provider_model || '',
         video: !!m.options.video_reference, preferred: 0,
         rates: Object.entries(m.quality_rates || {}).map(([key, suggested]) => ({
-          key, original: key, suggested, price: m.options.quality_rates?.[key] ?? '',
+          key, original: key, suggested, price: (m.image_prices || m.options.quality_rates)?.[key] ?? '',
         })),
         formats: [...(m.options.formats || [])],
         extra: toPairs(m.options, ['durations', 'formats', 'quality_rates', 'quality_levels', 'video_reference']),
@@ -150,7 +156,7 @@ export default {
     },
     add() {
       this.cancel()
-      const fresh = { id: null, kind: this.kind, slug: '', name: '', hint: '', price: 10, badge: '', min_plan: 'free', sort: this.list.length, is_active: true, is_fast: false, driver: this.list[0]?.driver || this.drivers[0], provider_model: this.list[0]?.provider_model || '', options: this.kind === 'video' ? { durations: { 5: 1 }, formats: ['16:9', '9:16'] } : {} }
+      const fresh = { id: null, quality_rates: this.kind === 'image' ? { fhd: 10, '2k': 15, '4k': 20 } : {}, kind: this.kind, slug: '', name: '', hint: '', price: 10, badge: '', min_plan: 'free', sort: this.list.length, is_active: true, is_fast: false, driver: this.list[0]?.driver || this.drivers[0], provider_model: this.list[0]?.provider_model || '', options: this.kind === 'video' ? { durations: { 5: 1 }, formats: ['16:9', '9:16'] } : {} }
       this.toggle(fresh)
       this.models.push(fresh)
     },
@@ -159,7 +165,7 @@ export default {
       this.edit = null
     },
     async addRate() {
-      this.f.rates.push({ key: '', price: '' })
+      this.f.rates.push({ key: this.kind === 'image' ? this.nextResolution : '', price: '' })
       await this.$nextTick()
       this.$refs.codes.at(-1)?.focus()
     },
@@ -202,6 +208,7 @@ export default {
 <style scoped>
 .quality-editor { min-width:0; grid-template-columns:minmax(0,1fr); }
 .rate-head,.rate-row { display:grid; grid-template-columns:40px minmax(0,1.35fr) minmax(0,1fr) 40px; align-items:center; gap:var(--space-xs); }
+.edge { grid-column:2; margin-top:-2px; padding-left:var(--space-xs); }
 .rate-head span:first-child { grid-column:2; }
 .rate-head { font-weight:600; }
 .rate-row input::placeholder { color:var(--color-muted); opacity:1; }
@@ -215,6 +222,7 @@ export default {
 .video-switch small { display:block; }
 @media (max-width:420px) {
   .rate-row,.rate-head { grid-template-columns:32px minmax(0,1.2fr) minmax(0,1fr) 36px; gap:var(--space-2xs); margin-inline:-6px; }
+  .rate-row .adm-f select { padding-inline:var(--space-2xs); }
   .rate-row .adm-f input[type],.rate-row .adm-f input[list] { padding-inline:var(--space-xs); }
 }
 </style>

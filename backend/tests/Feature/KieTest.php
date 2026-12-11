@@ -147,10 +147,13 @@ class KieTest extends TestCase
     {
         $this->fakeKie(['state' => 'waiting']);
         $model = new AiModel(['kind' => 'image', 'price' => 8, 'driver' => 'kie', 'provider_model' => 'gpt-image/1.5-text-to-image']);
-        $this->assertSame(['medium', 'high'], array_keys($model->qualityRates()));
+        $this->assertSame(['fhd', '2k', '4k'], array_keys($model->qualityRates()));
         $g = new Generation(['kind' => 'image', 'prompt' => 'Snow', 'params' => ['format' => '3:2', 'quality' => 'high']]);
         app(KieProvider::class)->submit($g, $model, null);
         $this->assertSame(['prompt' => 'Snow', 'quality' => 'high', 'aspect_ratio' => '3:2'], $this->sent[0]['input']);
+        $g->params = ['format' => '16:9', 'quality' => '4k', 'size' => [3840, 2160]];
+        app(KieProvider::class)->submit($g, $model, null);
+        $this->assertSame('medium', $this->sent[1]['input']['quality']);
     }
 
     public function test_tools_use_dedicated_kie_models(): void

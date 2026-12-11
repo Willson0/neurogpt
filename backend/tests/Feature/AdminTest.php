@@ -116,7 +116,10 @@ class AdminTest extends TestCase
 
         $image = AiModel::where('kind', 'image')->firstOrFail();
         $this->admin()->patchJson("/api/admin/models/{$image->id}", ['options' => ['quality_levels' => ['low', 'high'],
-            'quality_rates' => ['low' => 7, 'high' => 14]]])->assertOk()->assertJsonPath('data.quality_rates', ['low' => 7, 'high' => 14]);
+            'quality_rates' => ['low' => 7, 'high' => 14]]])->assertOk()->assertJsonPath('data.quality_rates', ['hd' => 7, '4k' => 14]);
+        $this->admin()->patchJson("/api/admin/models/{$image->id}", ['options' => ['quality_levels' => ['8k']]])->assertUnprocessable();
+        $this->admin()->patchJson("/api/admin/models/{$image->id}", ['options' => ['quality_levels' => ['2k', 'fhd'],
+            'quality_rates' => ['2k' => 17, 'fhd' => 9]]])->assertOk()->assertJsonPath('data.quality_rates', ['2k' => 17, 'fhd' => 9]);
     }
 
     public function test_model_is_edited_created_deleted_and_survives_the_seeder(): void

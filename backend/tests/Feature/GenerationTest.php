@@ -100,13 +100,35 @@ class GenerationTest extends TestCase
         });
     }
 
-    public function test_image_quality_is_charged_per_result(): void
+    public function test_image_resolution_is_charged_per_result(): void
     {
         $this->user(1, 100);
         $this->as(1)->postJson('/api/generations', [
-            'kind' => 'image', 'prompt' => 'Snow', 'quality' => 'high', 'format' => '3:2', 'count' => 2,
+            'kind' => 'image', 'prompt' => 'Snow', 'quality' => '4k', 'format' => '3:2', 'count' => 2,
         ])->assertCreated()->assertJsonCount(2, 'data')->assertJsonPath('data.0.cost', 16)
-            ->assertJsonPath('data.1.params.quality', 'high')->assertJsonPath('user.balance', 68);
+            ->assertJsonPath('data.1.params.size', [3840, 2560])->assertJsonPath('user.balance', 68);
+    }
+
+    public function test_export_dimensions_and_provider_size_are_independent_of_quality(): void
+    {
+        $this->user(1, 200);
+        $model = AiModel::where('kind', 'image')->where('slug', 'detail')->firstOrFail();
+        $model->update(['bot_model_id' => null, 'driver' => 'openai', 'provider_model' => 'gpt-image-2']);
+        config(['neurogpt.providers.openai.api_key' => 'test', 'neurogpt.providers.openai.image_size' => 'pixels',
+            'neurogpt.providers.openai.base_url' => 'https://gateway.example.test/v1']);
+        $source = UploadedFile::fake()->image('provider.jpg', 320, 240)->getContent();
+        Http::fake(['gateway.example.test/*' => Http::response(['data' => [['b64_json' => base64_encode($source)]]]),
+            'api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]])]);
+        $request = ['kind' => 'image', 'model' => 'detail', 'prompt' => 'Snow'];
+        $this->as(1)->postJson('/api/generations', $request + ['quality' => '8k'])->assertUnprocessable();
+        foreach ([['4k', '16:9', 3840, 2160], ['2k', '1:1', 2048, 2048], ['fhd', '9:16', 1080, 1920]] as [$key, $ratio, $w, $h]) {
+            $id = $this->as(1)->postJson('/api/generations', $request + ['quality' => $key, 'format' => $ratio])
+                ->assertCreated()->assertJsonPath('data.0.params.size', [$w, $h])->json('data.0.id');
+            $bytes = Storage::disk('public')->get(Generation::findOrFail($id)->result_path);
+            $this->assertSame([$w, $h], array_slice(getimagesizefromstring($bytes), 0, 2));
+        }
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/images/generations') && $r['size'] === '3840x2160' && ! isset($r['quality']));
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/sendDocument'));
     }
 
     public function test_quality_rate_is_validated_and_charged_for_selected_seconds(): void

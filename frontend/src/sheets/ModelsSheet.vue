@@ -1,6 +1,6 @@
 <template>
   <h3 id="sheetTitle">Модель</h3>
-  <p class="lead">{{ kind === 'video' ? 'Токены за секунду в базовом качестве' : kind === 'image' ? 'Токены за одно изображение в базовом качестве' : 'Цена в токенах за один запрос' }}</p>
+  <p class="lead">{{ kind === 'video' ? 'Токены за секунду в базовом качестве' : kind === 'image' ? 'Токены за фото в разрешении по умолчанию' : 'Цена в токенах за один запрос' }}</p>
   <ul class="list glass" role="radiogroup">
     <li v-for="m in list" :key="m.id">
       <button type="button" class="row" role="radio" :aria-checked="String(m.id === selected)" @click="app.selectModel(kind, m)">

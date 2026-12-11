@@ -64,6 +64,38 @@ final class ImageNormalizer
         return $jpeg !== '' ? new MediaResult($jpeg, 'jpg') : new MediaResult($bytes, $ext);
     }
 
+    /** Fit the provider frame to the requested export without stretching the subject. */
+    public static function export(string $bytes, array $size): MediaResult
+    {
+        [$width, $height] = $size;
+        $info = @getimagesizefromstring($bytes);
+        if (! $info || $info[0] * $info[1] > 80_000_000 || ! function_exists('imagecreatefromstring')) {
+            throw new \RuntimeException('Cannot process the generated image');
+        }
+        if ($info[0] === $width && $info[1] === $height && in_array($info['mime'], ['image/png', 'image/jpeg', 'image/webp'], true)) {
+            return new MediaResult($bytes, $info['mime'] === 'image/jpeg' ? 'jpg' : substr($info['mime'], 6));
+        }
+        $source = @imagecreatefromstring($bytes);
+        if (! $source) {
+            throw new \RuntimeException('Cannot decode the generated image');
+        }
+        $scale = min($info[0] / $width, $info[1] / $height);
+        $w = max(1, (int) round($width * $scale));
+        $h = max(1, (int) round($height * $scale));
+        $target = imagecreatetruecolor($width, $height);
+        imagefill($target, 0, 0, imagecolorallocate($target, 255, 255, 255));
+        imagecopyresampled($target, $source, 0, 0, intdiv($info[0] - $w, 2), intdiv($info[1] - $h, 2), $width, $height, $w, $h);
+        unset($source);
+        ob_start();
+        imagejpeg($target, null, 94);
+        $jpeg = ob_get_clean();
+        if (! $jpeg) {
+            throw new \RuntimeException('Cannot encode the generated image');
+        }
+
+        return new MediaResult($jpeg, 'jpg');
+    }
+
     /** An uploaded photo: rotation from EXIF applied, metadata stripped, at most 2048 px. */
     public static function upload(string $path): MediaResult
     {

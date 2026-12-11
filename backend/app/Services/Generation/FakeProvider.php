@@ -40,7 +40,7 @@ class FakeProvider implements Provider
 
         mt_srand($generation->id * 7919);
         $c = fn () => sprintf('#%02x%02x%02x', mt_rand(40, 230), mt_rand(40, 230), mt_rand(40, 230));
-        [$w, $h] = match ($generation->params['format'] ?? '1:1') {
+        [$w, $h] = $generation->params['size'] ?? match ($generation->params['format'] ?? '1:1') {
             '2:3' => [640, 960],
             '3:2' => [960, 640],
             '9:16' => [576, 1024],

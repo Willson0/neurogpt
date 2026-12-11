@@ -383,6 +383,13 @@ class GenerationRunner
             return;
         }
 
+        // Send the original file so Telegram does not resize the selected resolution.
+        if ($g->kind === 'image' && isset($g->params['size'])) {
+            $this->bot->sendDocument($chatId, $bytes, $name, $caption);
+
+            return;
+        }
+
         $sent = match (true) {
             in_array($ext, ['mp3', 'wav', 'ogg', 'm4a'], true) => $this->bot->sendAudio($chatId, $bytes, $name, $caption),
             in_array($ext, ['mp4', 'mov', 'webm'], true) => $this->bot->sendVideo($chatId, $bytes, $name, $caption),

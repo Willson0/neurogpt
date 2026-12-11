@@ -202,7 +202,7 @@ class KieProvider implements AsyncProvider, Provider
     {
         $imageUrl = $imageUrls[0] ?? null;
         $opt = $model->options ?? [];
-        $quality = $g->params['quality'] ?? null;
+        $quality = isset($g->params['size']) ? null : ($g->params['quality'] ?? null);
         if ($quality !== null && $quality !== 'default') {
             $opt[($opt['family'] ?? '') === 'kling' ? 'mode' : 'resolution'] = $quality;
         }
@@ -377,6 +377,10 @@ class KieProvider implements AsyncProvider, Provider
         }
         if (! @getimagesizefromstring($bytes)) {
             throw new RuntimeException('kie.ai returned data that is not an image');
+        }
+
+        if (isset($g->params['size'])) {
+            return ImageNormalizer::export($bytes, $g->params['size']);
         }
 
         return ImageNormalizer::normalize($bytes, 4096, config("neurogpt.tools.{$g->tool}.output") === 'png');

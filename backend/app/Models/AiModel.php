@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Bot\BotModel;
+use App\Services\Generation\ImageResolution;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
@@ -182,17 +183,37 @@ class AiModel extends Model
             && $this->option('family') === 'seedance' && $this->option('video_reference') === true;
     }
 
-    /** Token prices per image or per second, keyed by accepted provider quality. */
+    /** Keep existing prices when switching from detail levels to output resolutions. */
+    public function imageRates(bool $overridesOnly = false): array
+    {
+        $prices = [];
+        foreach ((array) $this->option('quality_rates') as $key => $price) {
+            $prices[ImageResolution::key($key)] = $price;
+        }
+        if ($overridesOnly) {
+            return array_intersect_key($prices, ImageResolution::PRESETS);
+        }
+        $weights = ['fhd' => 1, 'hd' => 0.5, '2k' => 1.5, 'qhd' => 1.75, '4k' => 2];
+        $selected = array_map([ImageResolution::class, 'key'], (array) $this->option('quality_levels'));
+        $keys = array_intersect($selected, array_keys($weights)) ?: ['fhd', '2k', '4k'];
+        $rates = [];
+        foreach ($keys as $key) {
+            $rates[$key] = $prices[$key] ?? round($this->price * $weights[$key]);
+        }
+
+        return $rates;
+    }
+
+    /** Token prices per output image or per second of video. */
     public function qualityRates(): array
     {
         if (! in_array($this->kind, ['image', 'video'], true)) {
             return [];
         }
+        if ($this->kind === 'image') {
+            return $this->imageRates();
+        }
         $levels = match (true) {
-            $this->isKieImage15() => ['medium' => 1, 'high' => 2],
-            $this->kind === 'image' && in_array($this->driver, ['openai', 'fake'], true)
-                && preg_match('~^(?:openai/)?gpt-image-(?:1(?:-mini|\.5)?|2)$~i', $this->provider_model ?? '') === 1
-                => ['medium' => 1, 'low' => 0.5, 'high' => 2],
             $this->kind === 'video' && in_array($this->driver, ['kie', 'fake'], true) => match ($this->option('family')) {
                 'seedance' => ['480p' => 1, '720p' => 2],
                 'veo' => ['720p' => 1, '1080p' => 1.5, '4k' => 3],
@@ -259,7 +280,7 @@ class AiModel extends Model
     public function formats(): array
     {
         if ($this->kind === 'image' && ($this->isKieImage15() || in_array($this->driver, ['openai', 'fake'], true))) {
-            return ['1:1', '2:3', '3:2'];
+            return ['1:1', '2:3', '3:2', '9:16', '16:9'];
         }
 
         return $this->option('formats') ?: ['1:1', '9:16', '16:9'];

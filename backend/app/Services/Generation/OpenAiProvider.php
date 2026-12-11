@@ -68,13 +68,20 @@ class OpenAiProvider implements Provider
             throw new RuntimeException('The openai driver generates images only');
         }
 
-        $quality = $generation->params['quality'] ?? 'default';
+        $output = $generation->params['size'] ?? null;
+        $quality = $output ? 'default' : ($generation->params['quality'] ?? 'default');
         $qualityFields = $quality === 'default' ? [] : ['quality' => $quality];
         $format = $generation->params['format'] ?? '1:1';
         // Gateways such as HydraAI size images by aspect ratio ("2:3"), OpenAI by pixels.
         $size = config('neurogpt.providers.openai.image_size') === 'ratio'
             ? match ($format) { '9:16', '2:3' => '2:3', '16:9', '3:2' => '3:2', default => '1:1' }
             : match ($format) { '9:16', '2:3' => '1024x1536', '16:9', '3:2' => '1536x1024', default => '1024x1024' };
+        if ($output && config('neurogpt.providers.openai.image_size') === 'pixels'
+            && preg_match('~^(?:openai/)?gpt-image-2(?:-\d{4}-\d\d-\d\d)?$~i', $model->provider_model ?? '')) {
+            // GPT Image 2 accepts multiples of 16 up to the 4K pixel budget.
+            $scale = min(1, sqrt(3840 * 2160 / ($output[0] * $output[1])));
+            $size = implode('x', array_map(fn ($side) => (int) floor($side * $scale / 16) * 16, $output));
+        }
         $prompt = $generation->providerPrompt();
 
         $paths = GenerationService::referencePaths($inputPath);
@@ -143,6 +150,10 @@ class OpenAiProvider implements Provider
             if (! @getimagesizefromstring($bytes)) {
                 Log::warning('Provider returned data that is not an image', ['head' => substr(bin2hex(substr($bytes, 0, 16)), 0, 32), 'size' => strlen($bytes), 'keys' => array_keys($item)]);
                 throw new RuntimeException('The provider returned invalid image data');
+            }
+
+            if ($output) {
+                return ImageNormalizer::export($bytes, $output);
             }
 
             return ImageNormalizer::normalize($bytes, 2048, $generation->kind === 'tool' && config("neurogpt.tools.{$generation->tool}.output") === 'png');

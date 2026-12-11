@@ -172,11 +172,15 @@ class GenerationService
         if (in_array($kind, ['image', 'video'], true)) {
             $rates = $model->qualityRates();
             $quality = $data['quality'] ?? array_key_first($rates);
-            $params['quality'] = isset($rates[$quality]) ? $quality : $fail('quality', 'Выберите качество этой модели');
+            if ($kind === 'image') {
+                $quality = ImageResolution::key($quality);
+            }
+            $params['quality'] = isset($rates[$quality]) ? $quality : $fail('quality', $kind === 'image' ? 'Выберите разрешение фото' : 'Выберите качество этой модели');
         }
 
         if ($kind === 'image') {
             $params['format'] = $data['format'] ?? '1:1';
+            $params['size'] = ImageResolution::dimensions($params['quality'], $params['format']);
             $style = $data['style'] ?? 'any';
             $params['style'] = array_key_exists($style, config('neurogpt.styles')) ? $style : 'any';
             $params['negative'] = trim((string) ($data['negative'] ?? ''));

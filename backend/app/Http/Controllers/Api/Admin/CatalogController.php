@@ -12,6 +12,7 @@ use App\Models\Photoset;
 use App\Services\Admin\Settings;
 use App\Services\Generation\GenerationService;
 use App\Services\Generation\ImageNormalizer;
+use App\Services\Generation\ImageResolution;
 use App\Services\Payments\SubscriptionCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +34,7 @@ class CatalogController extends Controller
     {
         return response()->json([
             'data' => AiModel::whereIn('kind', self::KINDS)->orderBy('kind')->orderBy('sort')->orderBy('id')->get()->map(fn ($m) => $this->model($m)),
+            'resolutions' => ImageResolution::PRESETS,
             'drivers' => self::DRIVERS,
             'plans' => ['free', 'sub'],
         ]);
@@ -54,7 +56,7 @@ class CatalogController extends Controller
     public function updateModel(Request $request, AiModel $model)
     {
         abort_unless(in_array($model->kind, self::KINDS, true), 404);
-        $data = $this->modelData($request, false);
+        $data = $this->modelData($request, false, $model->kind);
         DB::transaction(function () use ($model, $data) {
             if ($model->bot && in_array($model->kind, ['text', 'image'], true) && ! empty($data['provider_model'])) {
                 $model->bot->name = Str::limit($data['provider_model'], 100, '');
@@ -78,7 +80,7 @@ class CatalogController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    private function modelData(Request $request, bool $creating): array
+    private function modelData(Request $request, bool $creating, ?string $kind = null): array
     {
         $data = $request->validate([
             'kind' => [Rule::requiredIf($creating), Rule::in(self::KINDS)],
@@ -100,6 +102,13 @@ class CatalogController extends Controller
         }
         if (array_key_exists('options', $data)) {
             $data['options'] = $this->options($data['options']);
+            if (($kind ?? $data['kind']) === 'image') {
+                $levels = $data['options']['quality_levels'] ?? [];
+                $keys = array_map([ImageResolution::class, 'key'], $levels);
+                if (array_diff($keys, array_keys(ImageResolution::PRESETS)) || count(array_unique($keys)) !== count($keys)) {
+                    throw ValidationException::withMessages(['options' => 'Выберите разные разрешения из списка']);
+                }
+            }
         }
 
         return $data;
@@ -156,6 +165,7 @@ class CatalogController extends Controller
         return [
             'id' => $m->id, 'kind' => $m->kind, 'slug' => $m->slug, 'name' => $m->name, 'hint' => $m->hint, 'price' => $m->price,
             'badge' => $m->badge, 'is_fast' => $m->is_fast, 'min_plan' => $m->min_plan, 'is_sub' => $m->min_plan !== 'free', 'driver' => $m->driver,
+            'image_prices' => $m->kind === 'image' ? $m->imageRates(true) : null,
             'quality_rates' => $m->qualityRates(), 'provider_model' => $m->provider_model, 'options' => $m->options ?: (object) [], 'sort' => $m->sort,
             'is_active' => $m->is_active, 'edited' => $m->edited_at !== null,
             // Linked to the bot table `models`: name, price and plan are the bot's and are saved there.

@@ -38,9 +38,13 @@
 
     <div v-else class="qualities">
       <button v-for="([id, rate],i) in Object.entries(app.model.quality_rates || {})" :key="id" type="button" :aria-pressed="id === app.quality" :style="{ '--order': i }" @click="choose(id)">
-        <span class="quality-mark"><svg class="ic-s" aria-hidden="true"><use href="#i-spark" /></svg></span><b>{{ qualityLabel(id) }}</b>
-        <span class="rate">{{ app.mode === 'video' ? rate + ' ток./с' : tok(rate) }}</span>
         <span class="radio"><i v-if="id === app.quality" /></span>
+        <span class="quality-label">
+          <b>{{ qualityLabel(id) }}</b>
+          <small v-if="app.mode === 'video'" class="quality-rate">{{ app.durationOpt?.seconds }} с × {{ fmt(rate) }} ток./с</small>
+          <small v-else-if="app.count > 1" class="quality-rate">{{ app.count }} фото × {{ fmt(Math.ceil(rate)) }} ток.</small>
+        </span>
+        <span class="total" :aria-label="tok(app.qualityCost(rate))"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ fmt(app.qualityCost(rate)) }}</span>
       </button>
     </div>
   </div>
@@ -48,7 +52,7 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useApp } from '../stores/app'
-import { qualityLabel, tok } from '../services/format'
+import { fmt, qualityLabel, tok } from '../services/format'
 const props = defineProps({ field: { type: String, required: true } })
 const app = useApp()
 const titles = { format: 'Формат кадра', duration: 'Длительность видео', quality: 'Качество', improvement: 'Улучшения промпта' }
@@ -92,14 +96,16 @@ function choose(id) {
 .landscape::before,.landscape::after { content:""; position:absolute; inset:24% -5% -1px; background:#975158; clip-path:polygon(0 53%,30% 16%,65% 62%,90% 35%,100% 52%,100% 100%,0 100%); }
 .landscape::after { inset:40% -4% -1px; background:#503846; clip-path:polygon(0 57%,22% 68%,66% 13%,100% 58%,100% 100%,0 100%); }
 .formats b { font-size:1.04rem; }
-.formats small,.rate,.ends,.quota small,.receipt>span { color:var(--color-muted); font-size:var(--text-cap); }
+.formats small,.quality-rate,.ends,.quota small,.receipt>span { color:var(--color-muted); font-size:var(--text-cap); }
 .selected { position:absolute; top:5px; right:5px; display:grid; place-items:center; width:17px; height:17px; border-radius:50%; color:var(--color-accent-ink); background:var(--color-accent); }
 .selected svg { width:12px; height:12px; }
-.qualities b { overflow-wrap:anywhere; }
+.quality-label { display:grid; overflow-wrap:anywhere; gap:var(--space-3xs); }
+.total { display:flex; align-items:center; gap:var(--space-2xs); font-weight:600; font-variant-numeric:tabular-nums; }
+.total .token { width:17px; height:17px; }
 .qualities { display:grid; gap:6px; }
-.qualities button { padding:10px 12px; display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; align-items:center; gap:10px; text-align:left; }
-.quality-mark,.quota-icon { display:grid; place-items:center; border-radius:12px; width:36px; height:36px; background:var(--color-surface); color:var(--color-accent); }
-.radio { width:16px; height:16px; display:grid; place-items:center; border-radius:50%; border:1px solid var(--color-rule); }
+.qualities button { min-height:54px; padding:var(--space-sm); display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; text-align:left; }
+.quota-icon { display:grid; place-items:center; border-radius:12px; width:36px; height:36px; background:var(--color-surface); color:var(--color-accent); }
+.radio { width:16px; height:16px; display:grid; place-items:center; border-radius:50%; border:1px solid var(--color-muted); }
 .radio:has(i) { border-color:var(--color-accent); }
 .radio i { width:8px; height:8px; background:var(--color-accent); border-radius:50%; }
 .quota,.duration-card { padding:18px; border-radius:20px; background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--plasma-2) 12%,transparent),transparent 74%),var(--color-surface-2); border:1px solid var(--color-rule); }

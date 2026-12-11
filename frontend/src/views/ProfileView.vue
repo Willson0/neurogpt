@@ -10,10 +10,14 @@
       <span class="bal-big"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg><Odometer :value="app.balance" /></span>
       <span class="handle">{{ planLine }}</span>
     </div>
-    <dl v-if="u.balance_parts" class="wallet-parts">
-      <div><dt>Подписочные токены <small v-if="u.balance_parts.sub_tokens">Списываются первыми</small></dt><dd>{{ fmt(u.balance_parts.sub_tokens) }}</dd></div>
-      <div v-if="u.balance_parts.temp_tokens"><dt>Временные токены</dt><dd>{{ fmt(u.balance_parts.temp_tokens) }}</dd></div>
-      <div><dt>Обычные токены</dt><dd>{{ fmt(u.balance_parts.tokens) }}</dd></div>
+    <dl v-if="u.balance_parts" class="wallet-parts glass" aria-label="Баланс токенов">
+      <div v-for="part in walletParts" :key="part.key">
+        <dt>
+          <span class="sq" :class="{ hot: part.key === 'sub_tokens' && part.amount }"><svg class="ic-s" aria-hidden="true"><use :href="'#i-' + part.icon" /></svg></span>
+          <span>{{ part.label }}<small v-if="part.key === 'sub_tokens' && part.amount">Списываются первыми</small></span>
+        </dt>
+        <dd>{{ fmt(part.amount) }}</dd>
+      </div>
     </dl>
     <div class="duo">
       <button type="button" class="tilebtn glass" @click="app.push('topup')"><Sticker name="money" :size="36" />Пополнить</button>
@@ -78,6 +82,14 @@ export default {
   computed: {
     app() { return useApp() },
     u() { return this.app.user || {} },
+    walletParts() {
+      const parts = this.u.balance_parts
+      return [
+        { key: 'sub_tokens', label: 'Токены по подписке', icon: 'crown' },
+        { key: 'temp_tokens', label: 'Временные токены', icon: 'timer' },
+        { key: 'tokens', label: 'Купленные токены', icon: 'wallet' },
+      ].filter(p => p.key !== 'temp_tokens' || parts.temp_tokens).map(p => ({ ...p, amount: parts[p.key] }))
+    },
     planLine() {
       const u = this.u
       if (!u.plan_expires_at) return this.app.planName
@@ -96,9 +108,20 @@ export default {
 </script>
 
 <style scoped>
-.wallet-parts { margin:0; padding:0 16px; background:#F7F7F8; color:#151515; border-radius:var(--radius-ctl); font:500 .94rem/1.35 "Helvetica Neue",Arial,sans-serif; }
-.wallet-parts div { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:12px 0; }
-.wallet-parts div + div { border-top:1px solid #d6d6d6; }
-.wallet-parts small { display:block; color:#002FA7; }
-.wallet-parts dd { margin:0 0 0 auto; font-size:1.12rem; font-weight:700; font-variant-numeric:tabular-nums; }
+.wallet-parts { margin:0; border-radius:var(--radius-card); padding-inline:var(--space-md); }
+.wallet-parts div,.wallet-parts dt { display:flex; align-items:center; gap:var(--space-sm); }
+.wallet-parts div { min-height:54px; padding-block:var(--space-xs); justify-content:space-between; position:relative; }
+.wallet-parts div + div::before { content:""; position:absolute; inset:0 0 auto 44px; border-top:1px solid var(--color-rule); }
+.wallet-parts dt { min-width:0; font-size:var(--text-2); }
+.wallet-parts .sq { flex:none; }
+.wallet-parts dt span:last-child { overflow-wrap:anywhere; }
+.wallet-parts small { display:block; font-size:var(--text-cap); color:var(--color-muted); }
+.wallet-parts dd { margin:0; white-space:nowrap; font-family:var(--font-display); font-variant-numeric:tabular-nums; }
+@media (max-width:359px) {
+  .wallet-parts { padding-inline:var(--space-sm); }
+  .wallet-parts div,.wallet-parts dt { gap:var(--space-xs); }
+  .wallet-parts div + div::before { left:40px; }
+  .wallet-parts dd { font-size:var(--text-2); }
+  .duo .tilebtn { gap:var(--space-2xs); font-size:var(--text-2); }
+}
 </style>

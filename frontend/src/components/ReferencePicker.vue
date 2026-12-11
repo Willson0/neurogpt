@@ -24,12 +24,19 @@
     <small v-else-if="previews.length > 1">{{ selected === null ? 'Перетащите фото, чтобы изменить порядок.' : 'Нажмите на место, куда переместить фото.' }}</small>
     <small v-else-if="app.mode === 'video' && app.referenceLimit === 2">Первое фото — начальный кадр, второе — конечный.</small>
     <div v-if="app.model.video_reference" class="video-ref">
-      <div class="heading"><b>Видеореференс <span>{{ app.videoReference ? 1 : 0 }}/1</span></b><small>MP4 · до 10 МБ</small></div>
-      <video v-if="videoUrl" :src="videoUrl" controls playsinline preload="metadata" />
-      <div class="video-actions">
-        <button type="button" class="pill-btn" @click="$refs.clip.click()"><svg class="ic-s" aria-hidden="true"><use href="#i-video" /></svg>{{ app.videoReference ? 'Заменить' : 'Добавить видео' }}</button>
-        <button v-if="app.videoReference" type="button" class="pill-btn" aria-label="Убрать видео" @click="app.videoReference = null">Убрать</button>
-      </div>
+      <button v-if="!app.videoReference" type="button" class="video-add" @click="$refs.clip.click()">
+        <span class="sq"><svg class="ic-s" aria-hidden="true"><use href="#i-video" /></svg></span>
+        <span>Добавить видео<small>Один MP4 до 10 МБ</small></span>
+        <svg class="ic-s" aria-hidden="true"><use href="#i-add" /></svg>
+      </button>
+      <template v-else>
+        <div class="heading"><b>Видеореференс</b><small>{{ (app.videoReference.size / 1024 ** 2).toLocaleString('ru', { maximumFractionDigits: 2 }) }} МБ</small></div>
+        <video :src="videoUrl" controls playsinline preload="metadata" />
+        <div class="video-actions">
+          <button type="button" class="pill-btn" @click="$refs.clip.click()"><svg class="ic-s" aria-hidden="true"><use href="#i-redo" /></svg>Заменить</button>
+          <button type="button" class="pill-btn" aria-label="Убрать видео" @click="app.videoReference = null">Убрать</button>
+        </div>
+      </template>
       <input ref="clip" type="file" hidden accept="video/mp4" @change="pickVideo">
     </div>
     <input ref="input" type="file" hidden :multiple="app.referenceLimit > 1" accept="image/jpeg,image/png,image/webp" @change="pick">
@@ -133,9 +140,13 @@ function pick(e) {
 </script>
 <style scoped>
 .video-ref { margin-top:12px; border-top:1px solid var(--color-rule); padding-top:10px; }
+.video-add { display:grid; width:100%; align-items:center; grid-template-columns:auto 1fr auto; text-align:left; gap:var(--space-xs); padding:var(--space-xs); border-radius:var(--radius-ctl); background:var(--color-glass); border:1px dashed var(--color-rule); font-size:var(--text-2); font-weight:600; }
+.video-add small { display:block; font-weight:400; }
+.video-add > svg { color:var(--color-accent); }
+.video-add:hover { border-color:var(--color-accent); }
 .video-ref video { display:block; width:100%; max-height:172px; margin-bottom:8px; background:black; border-radius:12px; }
 .video-actions { display:flex; flex-wrap:wrap; gap:6px; }
-.video-actions button { min-height:40px; }
+.video-actions button { min-height:40px; justify-content:center; flex:1; }
 .picker { padding:12px; margin-top:4px; background:var(--color-surface-2); border:1px solid var(--color-rule); border-radius:17px; }
 .heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:2px 6px; margin-bottom:9px; }
 .heading b { font-size:.86rem; }

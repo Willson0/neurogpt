@@ -36,27 +36,34 @@
             </div>
           </div>
           <div v-if="['image', 'video'].includes(m.kind)" class="adm-sub quality-editor" data-admin-search-context="model-video">
-            <strong>Качество</strong>
-            <small>Первый вариант выбран по умолчанию. Укажите коды, которые принимает провайдер.</small>
+            <span class="ctl-label">Качество</span>
+            <p class="adm-note">Отметьте вариант по умолчанию. Для каждого укажите код провайдера и цену.</p>
             <datalist id="quality-codes">
               <option v-for="code in suggestions" :key="code" :value="code">{{ qualityLabel(code) }}</option>
             </datalist>
-            <div v-for="(row, i) in f.rates" :key="i" class="adm-line rate-row">
-              <label class="adm-f">Код качества
-                <input v-model.trim="row.key" list="quality-codes" required maxlength="32" pattern="(?![0-9]+$)[a-zA-Z0-9][a-zA-Z0-9._\-]*" :placeholder="m.kind === 'video' ? '720p' : 'high'">
-              </label>
-              <label class="adm-f">{{ m.kind === 'video' ? 'Ток./сек.' : 'Ток./фото' }}
-                <input v-model.number="row.price" type="number" min="0" max="1000000" step="0.01" :required="row.key !== row.original" :placeholder="String(row.suggested ?? '')">
-              </label>
-              <button type="button" class="x" :disabled="f.rates.length === 1" :aria-label="'Убрать качество ' + row.key" @click="f.rates.splice(i, 1)"><svg class="ic-s" aria-hidden="true"><use href="#i-close" /></svg></button>
-              <small v-if="row.key && qualityLabel(row.key) !== row.key">{{ qualityLabel(row.key) }}</small>
+            <div v-if="f.rates.length" class="rate-head adm-note" aria-hidden="true">
+              <span>Код</span><span>{{ unit }}</span>
             </div>
-            <button type="button" class="adm-btn soft sm" :disabled="f.rates.length >= 12" @click="f.rates.push({key:'', price:''})">Добавить качество</button>
-            <small v-if="duplicate" role="alert">Коды качества должны отличаться.</small>
+            <div v-for="(row, i) in f.rates" :key="i" class="rate-row">
+              <label class="default-choice">
+                <input v-model="f.preferred" type="radio" name="default-quality" :value="i" :aria-label="'По умолчанию — ' + (qualityLabel(row.key) || i + 1)">
+              </label>
+              <label class="adm-f">
+                <input ref="codes" v-model.trim="row.key" :aria-label="'Код качества ' + (i + 1)" list="quality-codes" required maxlength="32" pattern="(?![0-9]+$)[a-zA-Z0-9][a-zA-Z0-9._\-]*" :placeholder="m.kind === 'video' ? '720p' : 'high'">
+              </label>
+              <label class="adm-f">
+                <input v-model.number="row.price" :aria-label="unit + ' — ' + (row.key || i + 1)" type="number" inputmode="decimal" min="0" max="1000000" step="0.01" :required="row.key !== row.original" :placeholder="row.key === row.original ? String(row.suggested) : ''">
+              </label>
+              <button type="button" class="x" :disabled="f.rates.length === 1" :aria-label="'Убрать качество ' + (row.key || i + 1)" @click="removeRate(i)"><svg class="ic-s" aria-hidden="true"><use href="#i-close" /></svg></button>
+            </div>
+            <p v-if="duplicate" class="err-text" role="alert">Коды качества должны отличаться.</p>
+            <button type="button" class="adm-btn soft sm add-rate" :disabled="f.rates.length >= 12" @click="addRate"><svg class="ic-s" aria-hidden="true"><use href="#i-add" /></svg>Добавить качество</button>
           </div>
           <div v-if="m.kind === 'video'" class="adm-sub">
-            <label class="adm-check"><input v-model="f.video" type="checkbox" :disabled="!videoSupported">Разрешить один видеореференс</label>
-            <small v-if="!videoSupported">Доступно для Seedance с параметром family = seedance (Kie или тестовый режим).</small>
+            <label class="adm-check video-switch">
+              <span>Видеореференс<small class="adm-note">{{ videoSupported ? 'Один файл MP4 до 10 МБ' : 'Доступен для Seedance в Kie и тестовом режиме' }}</small></span>
+              <input v-model="f.video" type="checkbox" :disabled="!videoSupported">
+            </label>
             <span class="ctl-label">Форматы кадра</span>
             <div class="adm-bar"><label v-for="r in ratios" :key="r" class="adm-check"><input v-model="f.formats" type="checkbox" :value="r">{{ r }}</label></div>
           </div>
@@ -105,6 +112,7 @@ export default {
   computed: {
     list() { return this.models.filter((m) => m.kind === this.kind) },
     videoSupported() { return ['kie', 'fake'].includes(this.f.driver) && fromPairs(this.f.extra).family === 'seedance' },
+    unit() { return this.kind === 'video' ? 'Ток./сек.' : 'Ток./фото' },
     suggestions() {
       if (this.kind === 'image') return this.f.driver === 'kie' ? ['medium', 'high'] : ['low', 'medium', 'high']
       const family = fromPairs(this.f.extra).family
@@ -132,7 +140,7 @@ export default {
       this.f = {
         slug: m.slug, name: m.name, hint: m.hint || '', price: m.price, badge: m.badge || '', min_plan: m.min_plan, sort: m.sort,
         is_active: m.is_active, is_fast: m.is_fast, driver: m.driver, provider_model: m.provider_model || '',
-        video: !!m.options.video_reference,
+        video: !!m.options.video_reference, preferred: 0,
         rates: Object.entries(m.quality_rates || {}).map(([key, suggested]) => ({
           key, original: key, suggested, price: m.options.quality_rates?.[key] ?? '',
         })),
@@ -150,6 +158,16 @@ export default {
       this.models = this.models.filter((m) => m.id)
       this.edit = null
     },
+    async addRate() {
+      this.f.rates.push({ key: '', price: '' })
+      await this.$nextTick()
+      this.$refs.codes.at(-1)?.focus()
+    },
+    removeRate(index) {
+      this.f.rates.splice(index, 1)
+      if (this.f.preferred === index) this.f.preferred = 0
+      else if (this.f.preferred > index) this.f.preferred--
+    },
     async save() {
       const m = this.edit, f = this.f
       const options = fromPairs(f.extra)
@@ -159,6 +177,7 @@ export default {
         options.video_reference = this.videoSupported && f.video
       }
       const keys = f.rates.map(r => r.key)
+      if (f.preferred) keys.unshift(...keys.splice(f.preferred, 1))
       if (keys.length && (m.options.quality_levels || JSON.stringify(keys) !== JSON.stringify(Object.keys(m.quality_rates || {})))) {
         options.quality_levels = keys
       }
@@ -181,14 +200,21 @@ export default {
 </script>
 
 <style scoped>
-.quality-editor { --color-surface:#FFFFFF; --color-ink:#151515; --color-rule:#bebebe; --color-accent:#002FA7; background:#F7F7F8; color:#151515; font-family:"Helvetica Neue",Arial,sans-serif; color-scheme:light; min-width:0; grid-template-columns:minmax(0,1fr); }
-.quality-editor small,.quality-editor .adm-f { color:#454545; }
-.quality-editor .rate-row { grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 36px; border-top:1px solid #d6d6d6; padding-top:8px; }
-.rate-row .adm-f input { background:#FFFFFF; color:#151515; border:1px solid #bebebe; padding:8px; }
-.rate-row input::placeholder { color:#646464; opacity:1; }
-.rate-row input:focus-visible { outline:2px solid #002FA7; }
-.rate-row .x { width:36px; color:#002FA7; }
-.rate-row .x:disabled { opacity:.3; }
-.rate-row small { grid-column:1/-1; overflow-wrap:anywhere; }
-.quality-editor .adm-btn { background:#002FA7; color:#FFFFFF; justify-self:start; }
+.quality-editor { min-width:0; grid-template-columns:minmax(0,1fr); }
+.rate-head,.rate-row { display:grid; grid-template-columns:40px minmax(0,1.35fr) minmax(0,1fr) 40px; align-items:center; gap:var(--space-xs); }
+.rate-head span:first-child { grid-column:2; }
+.rate-head { font-weight:600; }
+.rate-row input::placeholder { color:var(--color-muted); opacity:1; }
+.default-choice,.rate-row .x { display:grid; place-items:center; min-height:42px; cursor:pointer; }
+.default-choice input { width:19px; height:19px; margin:0; accent-color:var(--color-accent); cursor:pointer; }
+.rate-row .x { background:none; border:0; color:var(--color-muted); border-radius:var(--radius-pill); }
+.rate-row .x:disabled { visibility:hidden; }
+.rate-row .x:hover { background:var(--color-surface); color:var(--color-danger); }
+.add-rate { justify-self:start; display:flex; gap:var(--space-2xs); align-items:center; min-height:40px; }
+.video-switch { justify-content:space-between; border-bottom:1px solid var(--color-rule); padding-bottom:var(--space-sm); }
+.video-switch small { display:block; }
+@media (max-width:420px) {
+  .rate-row,.rate-head { grid-template-columns:32px minmax(0,1.2fr) minmax(0,1fr) 36px; gap:var(--space-2xs); margin-inline:-6px; }
+  .rate-row .adm-f input[type],.rate-row .adm-f input[list] { padding-inline:var(--space-xs); }
+}
 </style>

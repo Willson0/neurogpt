@@ -212,6 +212,10 @@ export default {
 .ref-fold.expanded { grid-template-rows: 1fr; }
 .ref-fold > div { overflow: hidden; min-height: 0; }
 .prompt-row { flex-wrap: wrap; }
+@media (max-width:359px) {
+  .prompt-row .pill-btn { padding-inline:var(--space-xs); min-height:38px; }
+  .photos-toggle .ic-s { display:none; }
+}
 .generate { min-height: 60px; width: 100%; padding: 10px 20px; border: 0; border-radius: 20px; display: flex; justify-content: center; align-items: center; gap: 10px; background: linear-gradient(105deg,var(--plasma-1),var(--plasma-2)); color: var(--on-plasma); font: inherit; box-shadow: 0 8px 24px color-mix(in srgb,var(--plasma-2) 18%,transparent); transition: transform .18s, filter .2s, box-shadow .22s; }
 .generate strong { font-size: 1.08rem; }
 .generate:disabled { cursor: default; background: var(--color-surface-2); color: var(--color-muted); box-shadow: inset 0 0 0 1px var(--color-rule); }

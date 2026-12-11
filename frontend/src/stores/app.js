@@ -147,11 +147,15 @@ export const useApp = defineStore('app', {
       return Object.hasOwn(rates, key) ? key : Object.keys(rates)[0] || 'default'
     },
     rate() { return this.model.quality_rates?.[this.quality] ?? this.model.price },
+    qualityCost() {
+      return rate => this.mode === 'video'
+        ? (this.durationOpt ? Math.ceil(Math.round(rate * 100) * this.durationOpt.seconds / 100) : this.model.price)
+        : Math.ceil(rate) * this.count
+    },
     cost() {
       const m = this.model
-      if (this.mode === 'video') return this.durationOpt ? Math.ceil(Math.round(this.rate * 100) * this.durationOpt.seconds / 100) : m.price
+      if (['video', 'image'].includes(this.mode)) return this.qualityCost(this.rate)
       if (this.mode === 'song') return m.price * (this.songDuration / 30)
-      if (this.mode === 'image') return Math.ceil(this.rate) * this.count
       return m.price
     },
     pack: (s) => s.packs[s.packIndex] || { tokens: 0, price: 0 },

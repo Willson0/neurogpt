@@ -37,6 +37,9 @@ class KieTest extends TestCase
             },
             'api.kie.ai/api/v1/jobs/recordInfo*' => Http::response(['code' => 200, 'data' => $record]),
             'kieai.redpandaai.co/*' => function ($request) use ($identifyFrames) {
+                if (str_ends_with($request->url(), '/file-stream-upload')) {
+                    return Http::response(['code' => 200, 'data' => ['downloadUrl' => 'https://files.kie.test/ref.mp4']]);
+                }
                 $bytes = base64_decode(explode(',', $request['base64Data'], 2)[1]);
                 $width = $identifyFrames ? getimagesizefromstring($bytes)[0] : 'in';
 
@@ -68,6 +71,27 @@ class KieTest extends TestCase
             'duration' => 8, 'enable_translation' => true, 'generation_type' => 'TEXT_2_VIDEO',
         ], $this->sent[0]['input']);
         Http::assertSent(fn ($r) => str_contains($r->url(), '/sendVideo'));
+    }
+
+    public function test_single_video_reference_is_opt_in_and_sent_with_optional_photo(): void
+    {
+        $this->fakeKie(['state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.test/out.mp4']])]);
+        $this->user(1, 500);
+        $model = AiModel::where('slug', 'seedance-mini')->firstOrFail();
+        $params = ['kind' => 'video', 'model' => $model->slug, 'prompt' => 'Animate'];
+        $video = UploadedFile::fake()->create('ref.mp4', 100, 'video/mp4');
+        $this->as(1)->post('/api/generations', $params + ['video_reference' => $video])->assertUnprocessable();
+        $model->update(['options' => ['video_reference' => true] + $model->options]);
+        $this->as(1)->post('/api/generations', $params + ['video_reference' => [$video, $video]])->assertUnprocessable();
+        $this->assertSame(500, User::findOrFail(1)->balance);
+        foreach ([[], ['references' => [UploadedFile::fake()->image('photo.jpg', 96, 96)]]] as $i => $extra) {
+            $this->as(1)->post('/api/generations', $params + $extra + ['video_reference' => $video])->assertCreated();
+            $input = $this->sent[$i]['input'];
+            $this->assertSame(['https://files.kie.test/ref.mp4'], $input['reference_video_urls']);
+            $this->assertSame($i ? ['https://files.kie.test/in.jpg'] : [], $input['reference_image_urls'] ?? []);
+            $this->assertArrayNotHasKey('first_frame_url', $input);
+            $this->assertSame([], Storage::disk('local')->allFiles('inputs'));
+        }
     }
 
     public function test_multiple_references_are_validated_sent_and_cleaned_up(): void

@@ -69,8 +69,16 @@ class KieProvider implements AsyncProvider, Provider
         if (isset($generation->params['music'])) {
             $payload = $this->musicRequest($generation, $inputPath);
         } else {
-            $urls = array_map(fn ($path) => $this->upload($path, $generation), GenerationService::referencePaths($inputPath));
-            $payload = ['model' => $model->provider_model, 'input' => $this->input($generation, $model, $urls)];
+            $urls = [];
+            $videoUrl = null;
+            foreach (GenerationService::referencePaths($inputPath) as $path) {
+                if (str_ends_with($path, '.mp4')) {
+                    $videoUrl = $this->streamMediaFile($path, 'mp4', $generation);
+                } else {
+                    $urls[] = $this->upload($path, $generation);
+                }
+            }
+            $payload = ['model' => $model->provider_model, 'input' => $this->input($generation, $model, $urls, $videoUrl)];
         }
         if ($model->isKieImage15()) {
             $payload['model'] = $inputPath ? 'gpt-image/1.5-image-to-image' : 'gpt-image/1.5-text-to-image';
@@ -190,7 +198,7 @@ class KieProvider implements AsyncProvider, Provider
     }
 
     /** The request body differs per model family; see the model pages under docs.kie.ai/market. */
-    private function input(Generation $g, AiModel $model, array $imageUrls): array
+    private function input(Generation $g, AiModel $model, array $imageUrls, ?string $videoUrl): array
     {
         $imageUrl = $imageUrls[0] ?? null;
         $opt = $model->options ?? [];
@@ -203,7 +211,7 @@ class KieProvider implements AsyncProvider, Provider
         if ($model->isKieImage15()) {
             return array_filter([
                 'prompt' => $prompt,
-                'quality' => $quality ?? 'medium',
+                'quality' => ($quality && $quality !== 'default') ? $quality : 'medium',
                 'aspect_ratio' => match ($format) { '9:16' => '2:3', '16:9' => '3:2', default => $format },
                 'input_urls' => $imageUrls ?: null,
             ]);
@@ -237,8 +245,9 @@ class KieProvider implements AsyncProvider, Provider
                 'aspect_ratio' => $format,
                 'duration' => max(4, min(15, $duration)),
                 'generate_audio' => true,
-                'first_frame_url' => count($imageUrls) === 1 ? $imageUrl : null,
-                'reference_image_urls' => count($imageUrls) > 1 ? $imageUrls : null,
+                'first_frame_url' => ! $videoUrl && count($imageUrls) === 1 ? $imageUrl : null,
+                'reference_image_urls' => $videoUrl || count($imageUrls) > 1 ? ($imageUrls ?: null) : null,
+                'reference_video_urls' => $videoUrl ? [$videoUrl] : null,
             ], fn ($v) => $v !== null),
             'wan' => array_filter([
                 'prompt' => $prompt,
@@ -279,7 +288,7 @@ class KieProvider implements AsyncProvider, Provider
     {
         $extension = pathinfo($path, PATHINFO_EXTENSION);
         if (! $audio || in_array($extension, ['mp3', 'wav'], true)) {
-            return $this->streamMusicFile($path, $extension, $generation);
+            return $this->streamMediaFile($path, $extension, $generation);
         }
 
         $format = match (mime_content_type($path)) {
@@ -318,22 +327,23 @@ class KieProvider implements AsyncProvider, Provider
                 throw new MusicFailure('size', 'Converted audio exceeds the upload limit');
             }
 
-            return $this->streamMusicFile($converted, 'mp3', $generation);
+            return $this->streamMediaFile($converted, 'mp3', $generation);
         } finally {
             unlink($converted);
         }
     }
 
-    private function streamMusicFile(string $path, string $extension, Generation $generation): string
+    private function streamMediaFile(string $path, string $extension, Generation $generation): string
     {
+        $music = isset($generation->params['music']);
         $stream = fopen($path, 'rb');
         if (! $stream) {
-            throw new RuntimeException('Cannot read music upload');
+            throw new RuntimeException('Cannot read media upload');
         }
         try {
             $filename = Str::uuid().'.'.$extension;
             $response = ProviderJournal::request('kie', 'upload_media', $this->http(60), fn ($http) => $http->attach('file', $stream, $filename)
-                ->post(config('neurogpt.providers.kie.stream_upload_url'), ['uploadPath' => 'neurogpt/music', 'fileName' => $filename]), generation: $generation);
+                ->post(config('neurogpt.providers.kie.stream_upload_url'), ['uploadPath' => $music ? 'neurogpt/music' : 'neurogpt/inputs', 'fileName' => $filename]), generation: $generation);
         } finally {
             if (is_resource($stream)) {
                 fclose($stream);
@@ -341,7 +351,7 @@ class KieProvider implements AsyncProvider, Provider
         }
         $url = $response->json('data.downloadUrl');
         if ((int) ($response->json('code') ?? $response->status()) !== 200 || ! is_string($url) || ! str_starts_with($url, 'https://')) {
-            $this->refuse((int) ($response->json('code') ?? $response->status()), 'music file upload: '.($response->json('msg') ?? 'no download URL'), true);
+            $this->refuse((int) ($response->json('code') ?? $response->status()), 'media file upload: '.($response->json('msg') ?? 'no download URL'), $music);
         }
 
         return $url;

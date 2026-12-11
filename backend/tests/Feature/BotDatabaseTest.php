@@ -88,7 +88,16 @@ class BotDatabaseTest extends TestCase
         $this->as(778)->getJson('/api/me')->assertJsonPath('balance', 10)->assertJsonPath('plan', 'free');
     }
 
-    public function test_spending_takes_temp_then_subscription_then_tokens_and_refund_returns_them(): void
+    public function test_subscription_is_spent_first_even_with_temporary_tokens(): void
+    {
+        $this->botUser(780, ['tokens' => 100, 'sub_tokens' => 20, 'sub' => 'plus', 'end_sub_time' => now()->addDay()->timestamp,
+            'temp_tokens' => 3, 'temp_tokens_until' => now()->addHour()->timestamp]);
+        $this->as(780)->postJson('/api/generations', ['kind' => 'image', 'prompt' => 'кот', 'model' => 'detail'])
+            ->assertCreated()->assertJsonPath('user.balance_parts', ['temp_tokens' => 3, 'sub_tokens' => 8, 'tokens' => 100]);
+        $this->assertDatabaseHas('users', ['id' => 780, 'tokens' => 100, 'sub_tokens' => 8, 'temp_tokens' => 3]);
+    }
+
+    public function test_spending_takes_subscription_then_temp_then_tokens_and_refund_returns_them(): void
     {
         $this->botUser(779, ['tokens' => 100, 'sub_tokens' => 5, 'sub' => 'plus', 'end_sub_time' => now()->addDays(3)->getTimestamp(),
             'temp_tokens' => 3, 'temp_tokens_until' => now()->addHour()->getTimestamp()]);

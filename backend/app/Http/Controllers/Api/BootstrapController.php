@@ -34,6 +34,7 @@ class BootstrapController extends Controller
                 'badge' => $m->badge, 'fast' => $m->is_fast, 'min_plan' => $m->min_plan, 'is_sub' => $m->min_plan !== 'free',
                 'bot_model' => $m->bot_model_id !== null,
                 'reference_limit' => $m->referenceLimit(),
+                'video_reference' => $m->acceptsVideoReference(),
                 'quality_rates' => $rates = $m->qualityRates(),
                 'formats' => $m->formats(),
                 ...($m->kind === 'video' ? [

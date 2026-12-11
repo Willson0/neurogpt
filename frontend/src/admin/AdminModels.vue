@@ -35,15 +35,28 @@
               <label class="adm-f">Модель у провайдера<input v-model.trim="f.provider_model" maxlength="255" placeholder="gpt-image-1"></label>
             </div>
           </div>
-          <div v-if="Object.keys(m.quality_rates || {}).length" class="adm-sub" data-admin-search-context="model-video">
-            <span class="ctl-label">{{ m.kind === 'video' ? 'Токенов за секунду' : 'Токенов за фото' }}</span>
-            <div class="adm-grid">
-              <label v-for="(suggested, key) in m.quality_rates" :key="key" class="adm-f">{{ qualityLabel(key) }}
-                <input v-model.number="f.rates[key]" type="number" min="0" max="1000000" :step="m.kind === 'video' ? 0.01 : 1" :placeholder="String(suggested)">
+          <div v-if="['image', 'video'].includes(m.kind)" class="adm-sub quality-editor" data-admin-search-context="model-video">
+            <strong>Качество</strong>
+            <small>Первый вариант выбран по умолчанию. Укажите коды, которые принимает провайдер.</small>
+            <datalist id="quality-codes">
+              <option v-for="code in suggestions" :key="code" :value="code">{{ qualityLabel(code) }}</option>
+            </datalist>
+            <div v-for="(row, i) in f.rates" :key="i" class="adm-line rate-row">
+              <label class="adm-f">Код качества
+                <input v-model.trim="row.key" list="quality-codes" required maxlength="32" pattern="(?![0-9]+$)[a-zA-Z0-9][a-zA-Z0-9._\-]*" :placeholder="m.kind === 'video' ? '720p' : 'high'">
               </label>
+              <label class="adm-f">{{ m.kind === 'video' ? 'Ток./сек.' : 'Ток./фото' }}
+                <input v-model.number="row.price" type="number" min="0" max="1000000" step="0.01" :required="row.key !== row.original" :placeholder="String(row.suggested ?? '')">
+              </label>
+              <button type="button" class="x" :disabled="f.rates.length === 1" :aria-label="'Убрать качество ' + row.key" @click="f.rates.splice(i, 1)"><svg class="ic-s" aria-hidden="true"><use href="#i-close" /></svg></button>
+              <small v-if="row.key && qualityLabel(row.key) !== row.key">{{ qualityLabel(row.key) }}</small>
             </div>
+            <button type="button" class="adm-btn soft sm" :disabled="f.rates.length >= 12" @click="f.rates.push({key:'', price:''})">Добавить качество</button>
+            <small v-if="duplicate" role="alert">Коды качества должны отличаться.</small>
           </div>
           <div v-if="m.kind === 'video'" class="adm-sub">
+            <label class="adm-check"><input v-model="f.video" type="checkbox" :disabled="!videoSupported">Разрешить один видеореференс</label>
+            <small v-if="!videoSupported">Доступно для Seedance с параметром family = seedance (Kie или тестовый режим).</small>
             <span class="ctl-label">Форматы кадра</span>
             <div class="adm-bar"><label v-for="r in ratios" :key="r" class="adm-check"><input v-model="f.formats" type="checkbox" :value="r">{{ r }}</label></div>
           </div>
@@ -57,7 +70,7 @@
             <button type="button" class="adm-btn soft sm" style="justify-self:start" @click="f.extra.push({ key: '', value: '' })">Добавить параметр</button>
           </div>
           <div class="adm-actions">
-            <button type="submit" class="adm-btn" :disabled="busy">Сохранить</button>
+            <button type="submit" class="adm-btn" :disabled="busy || duplicate">Сохранить</button>
             <button type="button" class="adm-btn soft" @click="cancel">Отмена</button>
             <button v-if="m.id" type="button" class="adm-btn danger" :disabled="busy" @click="remove(m)">{{ confirming ? 'Точно удалить?' : 'Удалить' }}</button>
           </div>
@@ -89,7 +102,18 @@ export default {
     plans: { free: 'Всем', sub: 'Любая подписка' }, driverNames: DRIVERS, drivers: [], ratios: ['16:9', '9:16', '1:1'],
     kind: 'image', models: [], edit: null, f: {}, confirming: false,
   }),
-  computed: { list() { return this.models.filter((m) => m.kind === this.kind) } },
+  computed: {
+    list() { return this.models.filter((m) => m.kind === this.kind) },
+    videoSupported() { return ['kie', 'fake'].includes(this.f.driver) && fromPairs(this.f.extra).family === 'seedance' },
+    suggestions() {
+      if (this.kind === 'image') return this.f.driver === 'kie' ? ['medium', 'high'] : ['low', 'medium', 'high']
+      const family = fromPairs(this.f.extra).family
+      if (family === 'kling') return ['std', 'pro', '4K']
+      if (family === 'seedance') return ['480p', '720p']
+      return ['720p', '1080p', '4k']
+    },
+    duplicate() { return new Set(this.f.rates.map(r => r.key)).size !== this.f.rates.length },
+  },
   async mounted() {
     if (['video-tab', 'model-video'].includes(this.searchContext)) this.kind = 'video'
     await this.load()
@@ -108,9 +132,12 @@ export default {
       this.f = {
         slug: m.slug, name: m.name, hint: m.hint || '', price: m.price, badge: m.badge || '', min_plan: m.min_plan, sort: m.sort,
         is_active: m.is_active, is_fast: m.is_fast, driver: m.driver, provider_model: m.provider_model || '',
-        rates: { ...(m.options.quality_rates || {}) },
+        video: !!m.options.video_reference,
+        rates: Object.entries(m.quality_rates || {}).map(([key, suggested]) => ({
+          key, original: key, suggested, price: m.options.quality_rates?.[key] ?? '',
+        })),
         formats: [...(m.options.formats || [])],
-        extra: toPairs(m.options, ['durations', 'formats', 'quality_rates']),
+        extra: toPairs(m.options, ['durations', 'formats', 'quality_rates', 'quality_levels', 'video_reference']),
       }
     },
     add() {
@@ -129,8 +156,13 @@ export default {
       if (m.kind === 'video') {
         if (m.options.durations) options.durations = m.options.durations
         options.formats = f.formats
+        options.video_reference = this.videoSupported && f.video
       }
-      const rates = Object.fromEntries(Object.entries(f.rates).filter(([, value]) => value !== '' && value != null))
+      const keys = f.rates.map(r => r.key)
+      if (keys.length && (m.options.quality_levels || JSON.stringify(keys) !== JSON.stringify(Object.keys(m.quality_rates || {})))) {
+        options.quality_levels = keys
+      }
+      const rates = Object.fromEntries(f.rates.filter(r => r.price !== '').map(r => [r.key, r.price]))
       if (Object.keys(rates).length) options.quality_rates = rates
       const body = { name: f.name, hint: f.hint || null, price: f.price, badge: f.badge || null, min_plan: f.min_plan, sort: f.sort || 0, is_active: f.is_active, is_fast: f.is_fast, driver: f.driver, provider_model: f.provider_model || null, options }
       await this.run(async () => {
@@ -147,3 +179,16 @@ export default {
   },
 }
 </script>
+
+<style scoped>
+.quality-editor { --color-surface:#FFFFFF; --color-ink:#151515; --color-rule:#bebebe; --color-accent:#002FA7; background:#F7F7F8; color:#151515; font-family:"Helvetica Neue",Arial,sans-serif; color-scheme:light; min-width:0; grid-template-columns:minmax(0,1fr); }
+.quality-editor small,.quality-editor .adm-f { color:#454545; }
+.quality-editor .rate-row { grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 36px; border-top:1px solid #d6d6d6; padding-top:8px; }
+.rate-row .adm-f input { background:#FFFFFF; color:#151515; border:1px solid #bebebe; padding:8px; }
+.rate-row input::placeholder { color:#646464; opacity:1; }
+.rate-row input:focus-visible { outline:2px solid #002FA7; }
+.rate-row .x { width:36px; color:#002FA7; }
+.rate-row .x:disabled { opacity:.3; }
+.rate-row small { grid-column:1/-1; overflow-wrap:anywhere; }
+.quality-editor .adm-btn { background:#002FA7; color:#FFFFFF; justify-self:start; }
+</style>

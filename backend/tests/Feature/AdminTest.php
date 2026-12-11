@@ -98,6 +98,27 @@ class AdminTest extends TestCase
         $this->assertStringContainsString('Ограничение по авторским правам', $message['text']);
     }
 
+    public function test_admin_controls_available_qualities_and_video_references(): void
+    {
+        $model = AiModel::where('slug', 'seedance-mini')->firstOrFail();
+        $url = "/api/admin/models/{$model->id}";
+        $options = ['quality_levels' => ['720p', '480p'], 'quality_rates' => ['720p' => 3.25, '480p' => 2],
+            'video_reference' => true] + $model->options;
+        $this->admin()->patchJson($url, ['options' => $options])->assertOk()->assertJsonPath('data.quality_rates.720p', 3.25);
+        $this->assertSame(['720p', '480p'], array_keys($model->refresh()->qualityRates()));
+        $this->assertTrue($model->acceptsVideoReference());
+        $options['quality_levels'] = ['480p'];
+        $this->admin()->patchJson($url, ['options' => $options])->assertOk()->assertJsonPath('data.quality_rates', ['480p' => 2]);
+        $this->user(1, 200);
+        $this->as(1)->postJson('/api/generations', ['kind' => 'video', 'prompt' => 'Sky', 'model' => $model->slug, 'quality' => '720p'])
+            ->assertUnprocessable()->assertJsonValidationErrors('quality');
+        $this->admin()->patchJson($url, ['options' => ['quality_levels' => ['high', 'high']]])->assertUnprocessable();
+
+        $image = AiModel::where('kind', 'image')->firstOrFail();
+        $this->admin()->patchJson("/api/admin/models/{$image->id}", ['options' => ['quality_levels' => ['low', 'high'],
+            'quality_rates' => ['low' => 7, 'high' => 14]]])->assertOk()->assertJsonPath('data.quality_rates', ['low' => 7, 'high' => 14]);
+    }
+
     public function test_model_is_edited_created_deleted_and_survives_the_seeder(): void
     {
         $model = AiModel::where('kind', 'image')->where('slug', 'detail')->firstOrFail();

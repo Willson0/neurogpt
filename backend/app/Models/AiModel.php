@@ -176,6 +176,12 @@ class AiModel extends Model
             && in_array($this->provider_model, ['gpt-image/1.5-text-to-image', 'gpt-image/1.5-image-to-image'], true);
     }
 
+    public function acceptsVideoReference(): bool
+    {
+        return $this->kind === 'video' && in_array($this->driver, ['kie', 'fake'], true)
+            && $this->option('family') === 'seedance' && $this->option('video_reference') === true;
+    }
+
     /** Token prices per image or per second, keyed by accepted provider quality. */
     public function qualityRates(): array
     {
@@ -209,6 +215,17 @@ class AiModel extends Model
         $prices = $this->option('quality_rates', []);
         foreach ($levels as $key => $weight) {
             $levels[$key] = $prices[$key] ?? round($base * $weight / $factor, $this->kind === 'video' ? 2 : 0);
+        }
+
+        // Explicit order survives MySQL JSON key sorting. Older price overrides remain partial.
+        $selected = $this->option('quality_levels', []);
+        if (is_array($selected) && $selected) {
+            $rates = [];
+            foreach ($selected as $key) {
+                $rates[$key] = $prices[$key] ?? $levels[$key] ?? $base;
+            }
+
+            return $rates;
         }
 
         return $levels;

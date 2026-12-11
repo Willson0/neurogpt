@@ -95,6 +95,7 @@ function choose(id) {
 .formats small,.rate,.ends,.quota small,.receipt>span { color:var(--color-muted); font-size:var(--text-cap); }
 .selected { position:absolute; top:5px; right:5px; display:grid; place-items:center; width:17px; height:17px; border-radius:50%; color:var(--color-accent-ink); background:var(--color-accent); }
 .selected svg { width:12px; height:12px; }
+.qualities b { overflow-wrap:anywhere; }
 .qualities { display:grid; gap:6px; }
 .qualities button { padding:10px 12px; display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; align-items:center; gap:10px; text-align:left; }
 .quality-mark,.quota-icon { display:grid; place-items:center; border-radius:12px; width:36px; height:36px; background:var(--color-surface); color:var(--color-accent); }

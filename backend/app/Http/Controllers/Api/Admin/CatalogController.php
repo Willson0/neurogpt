@@ -123,6 +123,15 @@ class CatalogController extends Controller
                 }
                 ksort($list);
                 $out[$key] = $list;
+            } elseif ($key === 'video_reference') {
+                validator(['video_reference' => $value], ['video_reference' => 'boolean'])->validate();
+                $out[$key] = (bool) $value;
+            } elseif ($key === 'quality_levels') {
+                validator(['levels' => $value], [
+                    'levels' => ['array', 'list', 'max:12'],
+                    'levels.*' => ['required', 'string', 'distinct:strict', 'regex:/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/D', 'not_regex:/^[0-9]+$/D'],
+                ])->validate();
+                $out[$key] = $value;
             } elseif ($key === 'quality_rates') {
                 validator(['rates' => $value], [
                     'rates' => ['array', 'max:12'],

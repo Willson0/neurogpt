@@ -27,5 +27,6 @@ export const checkImage = (file, maxMb = 10) => {
 }
 
 export function qualityLabel(value) {
-  return ({ default: 'Стандарт', low: 'Базовое', medium: 'Среднее', high: 'Высокое', std: '720p', pro: '1080p', '4k': '4K' })[value] || value
+  const names = { default: 'Стандарт', low: 'Базовое', medium: 'Среднее', high: 'Высокое', std: '720p', pro: '1080p', '4k': '4K' }
+  return Object.hasOwn(names, value) ? names[value] : value
 }

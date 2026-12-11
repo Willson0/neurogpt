@@ -73,9 +73,12 @@ class GenerationController extends Controller
             'negative' => ['nullable', 'string', 'max:500'],
             'source_generation_id' => ['nullable', 'integer'],
             'file' => ['nullable', ...$photoRules],
+            'video_reference' => ['sometimes', 'required', 'file', 'mimetypes:video/mp4', 'max:10240', 'prohibited_unless:kind,video', 'prohibits:photoset_id,source_generation_id'],
             'references' => ['sometimes', 'array', 'list', 'min:1', 'max:4', 'prohibits:file,photoset_id,source_generation_id', 'prohibited_unless:kind,image,video'],
             'references.*' => ['required', ...$photoRules],
         ], [
+            'video_reference.mimetypes' => 'Для видеореференса нужен MP4',
+            'video_reference.max' => 'Видео больше 10 МБ',
             'references.max' => 'Можно добавить до четырёх фото',
             'references.*.max' => 'Фото превышает допустимый размер',
             'references.*.mimetypes' => 'Подойдёт JPG, PNG или WebP',

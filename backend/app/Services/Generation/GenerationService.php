@@ -56,6 +56,10 @@ class GenerationService
             throw new ModelLocked($model->min_plan);
         }
 
+        $video = $data['video_reference'] ?? null;
+        if ($video && ! $model->acceptsVideoReference()) {
+            throw ValidationException::withMessages(['video_reference' => 'Модель не принимает видеореференсы']);
+        }
         $references = $data['references'] ?? [];
         if (count($references) > $model->referenceLimit()) {
             throw ValidationException::withMessages(['references' => 'Эта модель принимает до '.$model->referenceLimit().' фото']);
@@ -90,7 +94,7 @@ class GenerationService
 
         $inputPath = isset($data['music'])
             ? $this->storeMusic($user, $file, $data['music_uploads'] ?? [])
-            : $this->storeInput($user, $file, $data['source_generation_id'] ?? null, $references);
+            : $this->storeInput($user, $file, $data['source_generation_id'] ?? null, $references, $video);
 
         try {
             $created = DB::transaction(function () use ($user, $kind, $model, $photoset, $tool, $prompt, $params, $inputPath, $unit, $count) {
@@ -280,10 +284,10 @@ class GenerationService
     }
 
     /** Saves the upload (re-encoded, metadata stripped) or copies the user's own finished picture. */
-    private function storeInput(User $user, ?UploadedFile $file, ?int $sourceId, array $references): ?string
+    private function storeInput(User $user, ?UploadedFile $file, ?int $sourceId, array $references, ?UploadedFile $video): ?string
     {
         $files = $references ?: ($file ? [$file] : []);
-        if ($files) {
+        if ($files || $video) {
             $dir = 'inputs/'.$user->id.'/'.Str::uuid().'.refs';
             $first = null;
             $disk = Storage::disk('local');
@@ -293,6 +297,13 @@ class GenerationService
                     $path = $dir.'/'.$index.'.'.$image->extension;
                     if (! @getimagesizefromstring($image->bytes) || ! $disk->put($path, $image->bytes)) {
                         throw ValidationException::withMessages(['file' => 'Не удалось сохранить фото']);
+                    }
+                    $first ??= $path;
+                }
+                if ($video) {
+                    $path = $disk->putFileAs($dir, $video, 'video.mp4');
+                    if (! $path) {
+                        throw ValidationException::withMessages(['video_reference' => 'Не удалось сохранить видео']);
                     }
                     $first ??= $path;
                 }

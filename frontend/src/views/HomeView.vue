@@ -36,7 +36,7 @@
         <div class="prompt-row">
           <button type="button" class="pill-btn photos-toggle" aria-controls="reference-picker" :aria-expanded="refsOpen" @click="refsOpen = !refsOpen">
             <svg class="ic-s" aria-hidden="true"><use href="#i-clip" /></svg>
-            Фото<span v-if="app.refFiles.length" class="photo-count">{{ app.refFiles.length }}</span>
+            {{ app.model.video_reference ? 'Фото и видео' : 'Фото' }}<span v-if="refCount" class="photo-count">{{ refCount }}</span>
             <svg class="fold" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
           </button>
           <span v-if="app.refFiles.length && app.model.format_from_reference" class="pill-btn">По исходному кадру</span>
@@ -163,6 +163,7 @@ export default {
   computed: {
     app() { return useApp() },
     songSoon() { return this.app.mode === 'song' && this.app.songsOff },
+    refCount() { return this.app.refFiles.length + (this.app.model.video_reference && this.app.videoReference ? 1 : 0) },
     hasRef() { return this.app.mode === 'image' || this.app.mode === 'video' },
     expiresIn() {
       const u = this.app.user

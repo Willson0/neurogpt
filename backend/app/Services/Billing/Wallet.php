@@ -11,14 +11,14 @@ use Illuminate\Support\Facades\DB;
 /**
  * Every balance change goes through here: a locked row of the bot table `users`, a ledger entry, one DB transaction.
  *
- * The bot keeps three counters. Spending takes temp_tokens first (while temp_tokens_until has not passed), then
- * sub_tokens (while the subscription is active), then tokens. Purchases and bonuses go to tokens, subscription
+ * The bot keeps three counters. Spending takes sub_tokens first (while the subscription is active), then
+ * temp_tokens (while temp_tokens_until has not passed), then tokens. Purchases and bonuses go to tokens, subscription
  * tokens to sub_tokens. A refund puts tokens back where they were taken from (into `tokens` once the
  * temporary or subscription ones have expired). Only the changed columns are written.
  */
 class Wallet
 {
-    public const BUCKETS = ['temp_tokens', 'sub_tokens', 'tokens'];
+    public const BUCKETS = ['sub_tokens', 'temp_tokens', 'tokens'];
 
     public function credit(User $user, int $amount, string $type, string $title, array $link = [], ?string $details = null, string $bucket = 'tokens'): Transaction
     {

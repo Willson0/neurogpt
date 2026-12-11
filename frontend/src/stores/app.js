@@ -70,6 +70,7 @@ export const useApp = defineStore('app', {
     negative: '',
     prompt: '',
     refFiles: [],
+    videoReference: null,
     improving: false,
     improvementQuote: null,
     feedback: null,
@@ -305,6 +306,10 @@ export const useApp = defineStore('app', {
       if (m.bot_model && ['image', 'video'].includes(kind)) {
         try { await api.selectModel(kind, m.id) } catch (error) { this.handleActionError(error); return }
       }
+      if (kind === 'video' && !m.video_reference && this.videoReference) {
+        this.videoReference = null
+        this.toast('Видео убрано. Эта модель не принимает видеореференсы')
+      }
       this.modelSel[kind] = m.id
       tg.haptic('selection')
       setTimeout(() => this.closeSheet(), 180)
@@ -405,6 +410,7 @@ export const useApp = defineStore('app', {
           : {
             kind, model: this.model.id, prompt: this.prompt.trim(), format: kind === 'song' ? undefined : this.format.ratio,
             duration: kind === 'video' ? this.durationOpt?.seconds : kind === 'song' ? this.songDuration : undefined,
+            video_reference: kind === 'video' && model.video_reference ? this.videoReference : undefined,
             quality: ['image', 'video'].includes(kind) ? this.quality : undefined,
             count: kind === 'image' ? this.count : undefined,
             style: kind === 'image' && this.style !== 'any' ? this.style : undefined,
@@ -421,6 +427,7 @@ export const useApp = defineStore('app', {
           this.pollGeneration()
         } else {
           this.refFiles = []
+          if (kind === 'video') this.videoReference = null
           this.beginGeneration(r, kind)
         }
       } catch (e) {

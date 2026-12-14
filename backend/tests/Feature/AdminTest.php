@@ -98,24 +98,29 @@ class AdminTest extends TestCase
         $this->assertStringContainsString('Ограничение по авторским правам', $message['text']);
     }
 
-    public function test_reference_limits_are_per_model_and_bounded_by_provider(): void
+    public function test_reference_limits_are_set_by_admin_and_images_never_accept_video(): void
     {
         $model = AiModel::where('slug', 'seedance-mini')->firstOrFail();
         $url = "/api/admin/models/{$model->id}";
-        $options = ['reference_limit' => 9, 'video_reference_limit' => 3] + $model->options;
+        $options = ['reference_limit' => 125, 'video_reference_limit' => 55] + $model->options;
         $this->admin()->patchJson($url, ['options' => $options])->assertOk();
+        $this->assertSame('seedance', $model->refresh()->option('family'));
         $models = $this->as(1)->getJson('/api/bootstrap')->json('models.video');
         $item = collect($models)->firstWhere('id', $model->slug);
-        $this->assertSame(9, $item['reference_limit']);
-        $this->assertSame(3, $item['video_reference_limit']);
-        foreach ([['reference_limit' => -1], ['reference_limit' => 10], ['video_reference_limit' => 4], ['video_reference_limit' => 1.5]] as $bad) {
+        $this->assertSame(125, $item['reference_limit']);
+        $this->assertSame(55, $item['video_reference_limit']);
+        foreach ([['reference_limit' => -1], ['reference_limit' => 1.5], ['video_reference_limit' => -1], ['video_reference_limit' => 1.5]] as $bad) {
             $this->admin()->patchJson($url, ['options' => $bad + $options])->assertUnprocessable();
         }
         $image = AiModel::where('kind', 'image')->firstOrFail();
         $this->admin()->patchJson("/api/admin/models/{$image->id}", ['options' => ['video_reference_limit' => 1]])->assertUnprocessable();
         $this->admin()->patchJson("/api/admin/models/{$image->id}", ['options' => ['reference_limit' => 0]])->assertOk();
         $this->assertSame(0, $image->refresh()->referenceLimit());
-        $this->assertSame(9, $model->refresh()->referenceLimit());
+        $this->admin()->patchJson("/api/admin/models/{$image->id}", ['options' => ['reference_limit' => 123]])->assertOk();
+        $this->assertSame(123, $image->refresh()->referenceLimit());
+        $this->assertSame(125, $model->refresh()->referenceLimit());
+        $image->update(['options' => ['video_reference_limit' => 100, 'video_reference' => true]]);
+        $this->assertFalse($image->acceptsVideoReference());
     }
 
     public function test_admin_controls_available_qualities_and_video_references(): void

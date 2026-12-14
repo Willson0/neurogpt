@@ -102,22 +102,11 @@ class CatalogController extends Controller
         }
         if (array_key_exists('options', $data)) {
             $data['options'] = $this->options($data['options']);
-            $candidate = new AiModel([
-                'kind' => $model?->kind ?? $data['kind'],
-                'driver' => $data['driver'] ?? $model?->driver,
-                'provider_model' => $data['provider_model'] ?? $model?->provider_model,
-                'options' => $data['options'],
-            ]);
-            foreach (['reference_limit' => $candidate->photoCapacity(), 'video_reference_limit' => $candidate->videoCapacity()] as $key => $max) {
-                if (array_key_exists($key, $request->input('options') ?? [])) {
-                    $value = $request->input("options.$key");
-                    validator([$key => $value], [$key => "required|integer|between:0,$max"], [
-                        "$key.between" => "Допустимое число вложений от 0 до $max",
-                    ])->validate();
-                    $data['options'][$key] = (int) $value;
-                }
+            $kind = $model?->kind ?? $data['kind'];
+            if ($kind !== 'video' && (($data['options']['video_reference_limit'] ?? 0) > 0 || ! empty($data['options']['video_reference']))) {
+                throw ValidationException::withMessages(['options.video_reference_limit' => 'Видео можно прикреплять только к видеомодели']);
             }
-            if ($candidate->kind === 'image') {
+            if ($kind === 'image') {
                 $levels = $data['options']['quality_levels'] ?? [];
                 $keys = array_map([ImageResolution::class, 'key'], $levels);
                 if (array_diff($keys, array_keys(ImageResolution::PRESETS)) || count(array_unique($keys)) !== count($keys)) {
@@ -132,6 +121,10 @@ class CatalogController extends Controller
     /** Model options: video lengths with price multipliers, formats and the provider's request settings. */
     private function options(?array $raw): ?array
     {
+        validator($raw ?? [], [
+            'reference_limit' => ['sometimes', 'required', 'integer', 'min:0'],
+            'video_reference_limit' => ['sometimes', 'required', 'integer', 'min:0'],
+        ])->validate();
         $out = [];
         foreach ((array) $raw as $key => $value) {
             if (! is_string($key) || ! preg_match('/^[a-z_]{1,32}$/', $key) || $value === null || $value === '' || $value === []) {
@@ -147,6 +140,8 @@ class CatalogController extends Controller
                 }
                 ksort($list);
                 $out[$key] = $list;
+            } elseif (in_array($key, ['reference_limit', 'video_reference_limit'], true)) {
+                $out[$key] = (int) $value;
             } elseif ($key === 'video_reference') {
                 validator(['video_reference' => $value], ['video_reference' => 'boolean'])->validate();
                 $out[$key] = (bool) $value;
@@ -180,6 +175,7 @@ class CatalogController extends Controller
         return [
             'id' => $m->id, 'kind' => $m->kind, 'slug' => $m->slug, 'name' => $m->name, 'hint' => $m->hint, 'price' => $m->price,
             'badge' => $m->badge, 'is_fast' => $m->is_fast, 'min_plan' => $m->min_plan, 'is_sub' => $m->min_plan !== 'free', 'driver' => $m->driver,
+            'reference_limit' => $m->referenceLimit(), 'video_reference_limit' => $m->videoReferenceLimit(),
             'image_prices' => $m->kind === 'image' ? $m->imageRates(true) : null,
             'quality_rates' => $m->qualityRates(), 'provider_model' => $m->provider_model, 'options' => $m->options ?: (object) [], 'sort' => $m->sort,
             'is_active' => $m->is_active, 'edited' => $m->edited_at !== null,

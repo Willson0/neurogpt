@@ -78,7 +78,11 @@ class KieProvider implements AsyncProvider, Provider
                     $urls[] = $this->upload($path, $generation);
                 }
             }
-            $payload = ['model' => $model->provider_model, 'input' => $this->input($generation, $model, $urls, $videoUrls)];
+            $input = $this->input($generation, $model, $urls, $videoUrls);
+            if ($videoUrls) {
+                $input['reference_video_urls'] = $videoUrls;
+            }
+            $payload = ['model' => $model->provider_model, 'input' => $input];
         }
         if ($model->isKieImage15()) {
             $payload['model'] = $inputPath ? 'gpt-image/1.5-image-to-image' : 'gpt-image/1.5-text-to-image';
@@ -247,7 +251,6 @@ class KieProvider implements AsyncProvider, Provider
                 'generate_audio' => true,
                 'first_frame_url' => ! $videoUrls && count($imageUrls) === 1 ? $imageUrl : null,
                 'reference_image_urls' => $videoUrls || count($imageUrls) > 1 ? ($imageUrls ?: null) : null,
-                'reference_video_urls' => $videoUrls ?: null,
             ], fn ($v) => $v !== null),
             'wan' => array_filter([
                 'prompt' => $prompt,
@@ -255,7 +258,8 @@ class KieProvider implements AsyncProvider, Provider
                 'aspect_ratio' => $imageUrl ? 'adaptive' : $format,
                 'duration' => max(2, min(30, $duration)),
                 'audio' => true,
-                'first_frame_url' => $imageUrl,
+                'first_frame_url' => count($imageUrls) === 1 ? $imageUrl : null,
+                'reference_image_urls' => count($imageUrls) > 1 ? $imageUrls : null,
             ], fn ($v) => $v !== null),
             'topaz' => ['image_url' => $needsImage(), 'upscale_factor' => (string) ($opt['factor'] ?? 2)],
             'recraft-bg' => ['image' => $needsImage()],

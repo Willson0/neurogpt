@@ -84,6 +84,7 @@ export const api = {
       else if (v !== undefined && v !== null && v !== '') form.append(k, v)
     }
     if (Array.isArray(file)) {
+      form.append('attachment_count', file.length + (fields.video_references?.length ?? 0))
       file.forEach(photo => form.append('references[]', photo))
     } else if (file) form.append('file', file)
     return request('POST', '/generations', { form })

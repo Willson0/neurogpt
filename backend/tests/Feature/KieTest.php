@@ -112,6 +112,25 @@ class KieTest extends TestCase
         $this->assertSame([], Storage::disk('local')->allFiles('inputs'));
     }
 
+    public function test_custom_counts_over_the_old_limits_keep_upload_order_and_only_allow_video_for_video_models(): void
+    {
+        $this->fakeKie(['state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.test/out.mp4']])], true);
+        $this->user(1, 500);
+        $model = AiModel::where('slug', 'veo-lite')->firstOrFail();
+        $model->update(['options' => ['reference_limit' => 12, 'video_reference_limit' => 5] + $model->options]);
+        $photos = array_map(fn ($n) => UploadedFile::fake()->image("$n.jpg", 80 + $n, 80), range(1, 12));
+        $clips = array_map(fn ($n) => UploadedFile::fake()->create("$n.mp4", 100, 'video/mp4'), range(1, 5));
+        foreach (['video_reference' => $clips[0], 'video_references' => $clips] as $key => $value) {
+            $this->as(1)->post('/api/generations', ['kind' => 'image', 'prompt' => 'Sky', $key => $value])->assertUnprocessable();
+        }
+        $params = ['kind' => 'video', 'model' => $model->slug, 'prompt' => 'Sky', 'references' => $photos, 'video_references' => $clips];
+        $this->as(1)->post('/api/generations', $params + ['attachment_count' => 18])->assertUnprocessable();
+        $this->assertSame(500, User::findOrFail(1)->balance);
+        $this->as(1)->post('/api/generations', $params + ['attachment_count' => 17])->assertCreated();
+        $this->assertSame(array_map(fn ($w) => "https://files.kie.test/$w.jpg", range(81, 92)), $this->sent[0]['input']['image_urls']);
+        $this->assertCount(5, $this->sent[0]['input']['reference_video_urls']);
+    }
+
     public function test_multiple_references_are_validated_sent_and_cleaned_up(): void
     {
         $this->fakeKie(['state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.test/out.mp4']])]);

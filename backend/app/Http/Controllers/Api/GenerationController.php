@@ -73,17 +73,17 @@ class GenerationController extends Controller
             'negative' => ['nullable', 'string', 'max:500'],
             'source_generation_id' => ['nullable', 'integer'],
             'file' => ['nullable', ...$photoRules],
-            'video_references' => ['sometimes', 'array', 'list', 'min:1', 'max:3', 'prohibited_unless:kind,video', 'prohibits:photoset_id,source_generation_id,video_reference'],
+            'video_references' => ['sometimes', 'array', 'list', 'min:1', 'prohibited_unless:kind,video', 'prohibits:photoset_id,source_generation_id,video_reference'],
             'video_references.*' => ['required', 'file', 'mimetypes:video/mp4', 'max:10240'],
             'video_reference' => ['sometimes', 'required', 'file', 'mimetypes:video/mp4', 'max:10240', 'prohibited_unless:kind,video', 'prohibits:photoset_id,source_generation_id'],
-            'references' => ['sometimes', 'array', 'list', 'min:1', 'max:9', 'prohibits:file,photoset_id,source_generation_id', 'prohibited_unless:kind,image,video'],
+            'attachment_count' => ['sometimes', 'integer', 'min:0'],
+            'references' => ['sometimes', 'array', 'list', 'min:1', 'prohibits:file,photoset_id,source_generation_id', 'prohibited_unless:kind,image,video'],
             'references.*' => ['required', ...$photoRules],
         ], [
             'video_references.*.mimetypes' => 'Для видеореференса нужен MP4',
             'video_references.*.max' => 'Видео больше 10 МБ',
             'video_reference.mimetypes' => 'Для видеореференса нужен MP4',
             'video_reference.max' => 'Видео больше 10 МБ',
-            'references.max' => 'Можно добавить до девяти фото',
             'references.*.max' => 'Фото превышает допустимый размер',
             'references.*.mimetypes' => 'Подойдёт JPG, PNG или WebP',
             'references.*.dimensions' => 'Сторона фото должна быть от 64 до 8192 пикселей',
@@ -91,6 +91,11 @@ class GenerationController extends Controller
             'file.mimetypes' => 'Подойдёт JPG, PNG или WebP',
             'file.dimensions' => 'Фото слишком маленькое или слишком большое',
         ]);
+
+        // PHP may truncate multipart uploads before validation when max_file_uploads is exceeded.
+        if (isset($data['attachment_count']) && (int) $data['attachment_count'] !== count($data['references'] ?? []) + count($data['video_references'] ?? [])) {
+            return response()->json(['message' => 'Сервер получил не все вложения. Уменьшите число файлов или обратитесь к администратору.'], 422);
+        }
 
         if ($data['kind'] === 'song' && ! config('neurogpt.features.songs')) {
             return response()->json(['message' => 'Songs are coming soon', 'code' => 'coming_soon'], 422);

@@ -14,7 +14,7 @@
           </button>
           <button type="button" class="remove" :aria-label="'Убрать фото ' + (index + 1)" @click="app.refFiles.splice(index, 1)"><svg class="ic-s" aria-hidden="true"><use href="#i-close" /></svg></button>
         </div>
-        <button v-for="n in Math.max(0, app.referenceLimit - previews.length)" :key="n" type="button" class="slot add" :aria-label="'Добавить фото ' + (previews.length + n)" @click="$refs.input.click()">
+        <button v-for="n in Math.min(4, Math.max(0, app.referenceLimit - previews.length))" :key="n" type="button" class="slot add" :aria-label="'Добавить фото ' + (previews.length + n)" @click="$refs.input.click()">
           <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           <small v-if="n === 1">Добавить</small>
         </button>

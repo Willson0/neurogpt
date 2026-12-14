@@ -253,7 +253,10 @@ class GenerationService
             return [];
         }
 
-        return str_ends_with(dirname($first), '.refs') ? (glob(dirname($first).'/*') ?: [$first]) : [$first];
+        $paths = str_ends_with(dirname($first), '.refs') ? (glob(dirname($first).'/*') ?: [$first]) : [$first];
+        natsort($paths);
+
+        return array_values($paths);
     }
 
     public static function removeInput(string $path): void

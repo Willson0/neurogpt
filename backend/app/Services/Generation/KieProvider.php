@@ -70,15 +70,15 @@ class KieProvider implements AsyncProvider, Provider
             $payload = $this->musicRequest($generation, $inputPath);
         } else {
             $urls = [];
-            $videoUrl = null;
+            $videoUrls = [];
             foreach (GenerationService::referencePaths($inputPath) as $path) {
                 if (str_ends_with($path, '.mp4')) {
-                    $videoUrl = $this->streamMediaFile($path, 'mp4', $generation);
+                    $videoUrls[] = $this->streamMediaFile($path, 'mp4', $generation);
                 } else {
                     $urls[] = $this->upload($path, $generation);
                 }
             }
-            $payload = ['model' => $model->provider_model, 'input' => $this->input($generation, $model, $urls, $videoUrl)];
+            $payload = ['model' => $model->provider_model, 'input' => $this->input($generation, $model, $urls, $videoUrls)];
         }
         if ($model->isKieImage15()) {
             $payload['model'] = $inputPath ? 'gpt-image/1.5-image-to-image' : 'gpt-image/1.5-text-to-image';
@@ -198,7 +198,7 @@ class KieProvider implements AsyncProvider, Provider
     }
 
     /** The request body differs per model family; see the model pages under docs.kie.ai/market. */
-    private function input(Generation $g, AiModel $model, array $imageUrls, ?string $videoUrl): array
+    private function input(Generation $g, AiModel $model, array $imageUrls, array $videoUrls): array
     {
         $imageUrl = $imageUrls[0] ?? null;
         $opt = $model->options ?? [];
@@ -245,9 +245,9 @@ class KieProvider implements AsyncProvider, Provider
                 'aspect_ratio' => $format,
                 'duration' => max(4, min(15, $duration)),
                 'generate_audio' => true,
-                'first_frame_url' => ! $videoUrl && count($imageUrls) === 1 ? $imageUrl : null,
-                'reference_image_urls' => $videoUrl || count($imageUrls) > 1 ? ($imageUrls ?: null) : null,
-                'reference_video_urls' => $videoUrl ? [$videoUrl] : null,
+                'first_frame_url' => ! $videoUrls && count($imageUrls) === 1 ? $imageUrl : null,
+                'reference_image_urls' => $videoUrls || count($imageUrls) > 1 ? ($imageUrls ?: null) : null,
+                'reference_video_urls' => $videoUrls ?: null,
             ], fn ($v) => $v !== null),
             'wan' => array_filter([
                 'prompt' => $prompt,

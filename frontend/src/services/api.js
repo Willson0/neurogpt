@@ -71,7 +71,6 @@ export const api = {
   me: () => request('GET', '/me'),
   selectModel: (kind, model) => request('PATCH', '/me/models', { json: { kind, model } }),
   transactions: () => request('GET', '/transactions'),
-  dailyBonus: () => request('POST', '/bonus/daily'),
   generations: (q) => request('GET', '/generations', { query: q }),
   generation: (id) => request('GET', `/generations/${id}`),
   answer: (id, sig) => sig
@@ -80,7 +79,10 @@ export const api = {
   shopItem: (id) => request('GET', `/pay/${id}`),
   createGeneration: (fields, file) => {
     const form = new FormData()
-    Object.entries(fields).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && form.append(k, v))
+    for (const [k, v] of Object.entries(fields)) {
+      if (Array.isArray(v)) v.forEach(item => form.append(k + '[]', item))
+      else if (v !== undefined && v !== null && v !== '') form.append(k, v)
+    }
     if (Array.isArray(file)) {
       file.forEach(photo => form.append('references[]', photo))
     } else if (file) form.append('file', file)

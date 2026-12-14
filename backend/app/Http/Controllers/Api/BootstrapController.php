@@ -35,6 +35,8 @@ class BootstrapController extends Controller
                 'bot_model' => $m->bot_model_id !== null,
                 'reference_limit' => $m->referenceLimit(),
                 'video_reference' => $m->acceptsVideoReference(),
+                'video_reference_limit' => $m->videoReferenceLimit(),
+                'keyframes' => $m->kind === 'video' && in_array($m->option('family'), ['veo', 'kling'], true),
                 'quality_rates' => $rates = $m->qualityRates(),
                 ...($m->kind === 'image' ? ['resolutions' => \App\Services\Generation\ImageResolution::PRESETS] : []),
                 'formats' => $m->formats(),

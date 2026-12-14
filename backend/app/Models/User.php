@@ -17,7 +17,7 @@ use Illuminate\Support\Carbon;
  * app always see the same balance and subscription. What the bot schema has no column for lives in
  * wa_user_profiles (UserProfile).
  *
- * Balance = tokens + sub_tokens (while the subscription is active) + temp_tokens (until temp_tokens_until).
+ * Balance = tokens + sub_tokens (free or active paid plan) + temp_tokens (until temp_tokens_until).
  * It is read-only here: every change goes through App\Services\Billing\Wallet.
  */
 class User extends Authenticatable
@@ -167,7 +167,7 @@ class User extends Authenticatable
     {
         return [
             'temp_tokens' => (int) $this->temp_tokens_until > BotTime::now() ? max(0, (int) $this->temp_tokens) : 0,
-            'sub_tokens' => $this->hasActivePlan() ? max(0, (int) $this->sub_tokens) : 0,
+            'sub_tokens' => $this->canUseSubTokens() ? max(0, (int) $this->sub_tokens) : 0,
             'tokens' => max(0, (int) $this->tokens),
         ];
     }
@@ -228,6 +228,11 @@ class User extends Authenticatable
     }
 
     // ---------- subscription ----------
+
+    public function canUseSubTokens(): bool
+    {
+        return $this->plan === 'free' || $this->hasActivePlan();
+    }
 
     public function hasActivePlan(): bool
     {

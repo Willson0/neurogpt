@@ -34,9 +34,9 @@
         <label for="prompt" class="visually-hidden">Запрос</label>
         <textarea id="prompt" v-model="app.prompt" name="prompt" rows="3" maxlength="4000" :placeholder="placeholders[app.mode]" @input="app.kick(0.75)" @focus="app.kick(0.6)" @keydown.enter="onEnter" @paste="onPaste" />
         <div class="prompt-row">
-          <button type="button" class="pill-btn photos-toggle" aria-controls="reference-picker" :aria-expanded="refsOpen" @click="refsOpen = !refsOpen">
+          <button v-if="app.referenceLimit || app.videoLimit || refCount" type="button" class="pill-btn photos-toggle" aria-controls="reference-picker" :aria-expanded="refsOpen" @click="refsOpen = !refsOpen">
             <svg class="ic-s" aria-hidden="true"><use href="#i-clip" /></svg>
-            {{ app.model.video_reference ? 'Фото и видео' : 'Фото' }}<span v-if="refCount" class="photo-count">{{ refCount }}</span>
+            {{ app.videoLimit || app.visibleVideos.length ? (app.referenceLimit || app.refFiles.length ? 'Фото и видео' : 'Видео') : 'Фото' }}<span v-if="refCount" class="photo-count">{{ refCount }}</span>
             <svg class="fold" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
           </button>
           <span v-if="app.refFiles.length && app.model.format_from_reference" class="pill-btn">По исходному кадру</span>
@@ -62,7 +62,7 @@
         </div>
       </div>
 
-      <button type="button" class="generate" :disabled="!app.prompt.trim() || app.improving || app.busy || app.refFiles.length > app.referenceLimit" @click="app.start()">
+      <button type="button" class="generate" :disabled="!app.prompt.trim() || app.improving || app.busy || app.overLimit" @click="app.start()">
         <svg class="ic" aria-hidden="true"><use href="#i-spark" /></svg>
         <strong>Сгенерировать</strong>
         <span class="generate-price"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ fmt(app.cost) }}</span>
@@ -163,7 +163,7 @@ export default {
   computed: {
     app() { return useApp() },
     songSoon() { return this.app.mode === 'song' && this.app.songsOff },
-    refCount() { return this.app.refFiles.length + (this.app.model.video_reference && this.app.videoReference ? 1 : 0) },
+    refCount() { return this.app.refFiles.length + this.app.visibleVideos.length },
     hasRef() { return this.app.mode === 'image' || this.app.mode === 'video' },
     expiresIn() {
       const u = this.app.user
@@ -182,14 +182,14 @@ export default {
     },
   },
   watch: {
-    'app.referenceLimit'(limit) { if (this.app.refFiles.length > limit) this.refsOpen = true },
+    'app.overLimit'(over) { if (over) this.refsOpen = true },
   },
   methods: {
     fmt, plural, tok, qualityLabel, resolutionLabel,
     onEnter(e) { if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.app.start() } },
     onPaste(e) {
       const f = [...(e.clipboardData?.files || [])].filter((x) => x.type.startsWith('image/'))
-      if (f.length && this.hasRef) { e.preventDefault(); this.refsOpen = true; this.app.addReferences(f) }
+      if (f.length && this.hasRef && this.app.referenceLimit) { e.preventDefault(); this.refsOpen = true; this.app.addReferences(f) }
     },
     tool(t) {
       tg.haptic('light')

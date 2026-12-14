@@ -32,7 +32,6 @@
         <h3>Бонусы, токенов</h3>
         <div class="adm-grid">
           <label class="adm-f">За регистрацию<input v-model.number="v.bonus.signup" type="number" min="0" required></label>
-          <label class="adm-f">Ежедневный<input v-model.number="v.bonus.daily" type="number" min="0" required></label>
           <label class="adm-f">За приглашённого друга<input v-model.number="v.bonus.referral" type="number" min="0" required></label>
         </div>
         <div class="adm-actions"><button type="submit" class="adm-btn" :disabled="busy">Сохранить</button></div>

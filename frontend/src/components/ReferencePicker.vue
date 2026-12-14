@@ -1,43 +1,46 @@
 <template>
   <section class="picker" aria-label="Референсы">
-    <div class="heading"><b>Фото <span>{{ app.refFiles.length }}/{{ app.referenceLimit }}</span></b><small>JPG, PNG, WebP · до {{ app.limits.upload_mb }} МБ</small></div>
-    <div ref="slots" class="slots" :class="{ keyframes: frameMode }">
-      <div v-for="(url, index) in previews" :key="url" class="slot frame" :data-index="index"
-           :class="{ picked: selected === index || drag?.active && drag.from === index, target: drag?.active && drag.to === index && drag.from !== index, after: drag && drag.to > drag.from }">
-        <button class="frame-face" type="button" data-own-haptics :aria-label="label(index) + ', ' + app.refFiles[index]?.name"
-                :aria-pressed="selected === index" :disabled="previews.length < 2"
-                @pointerdown="down($event,index)" @pointermove="move" @pointerup="up" @pointercancel="cancel" @lostpointercapture="cancel"
-                @click="tap(index,$event)" @keydown.left.prevent="shift(index,-1)" @keydown.right.prevent="shift(index,1)" @keydown.esc="clear">
-          <img :src="url" :alt="app.refFiles[index]?.name" draggable="false">
-          <span class="frame-label">{{ frameMode ? label(index) : index + 1 }}</span>
+    <template v-if="app.referenceLimit || app.refFiles.length">
+      <div class="heading"><b>Фото <span v-if="app.referenceLimit">{{ app.refFiles.length }}/{{ app.referenceLimit }}</span></b><small>JPG, PNG, WebP · до {{ app.limits.upload_mb }} МБ</small></div>
+      <div ref="slots" class="slots" :class="{ keyframes: frameMode }">
+        <div v-for="(url, index) in previews" :key="url" class="slot frame" :data-index="index"
+             :class="{ picked: selected === index || drag?.active && drag.from === index, target: drag?.active && drag.to === index && drag.from !== index, after: drag && drag.to > drag.from }">
+          <button class="frame-face" type="button" data-own-haptics :aria-label="label(index) + ', ' + app.refFiles[index]?.name"
+                  :aria-pressed="selected === index" :disabled="previews.length < 2"
+                  @pointerdown="down($event,index)" @pointermove="move" @pointerup="up" @pointercancel="cancel" @lostpointercapture="cancel"
+                  @click="tap(index,$event)" @keydown.left.prevent="shift(index,-1)" @keydown.right.prevent="shift(index,1)" @keydown.esc="clear">
+            <img :src="url" :alt="app.refFiles[index]?.name" draggable="false">
+            <span class="frame-label">{{ frameMode ? label(index) : index + 1 }}</span>
+          </button>
+          <button type="button" class="remove" :aria-label="'Убрать фото ' + (index + 1)" @click="app.refFiles.splice(index, 1)"><svg class="ic-s" aria-hidden="true"><use href="#i-close" /></svg></button>
+        </div>
+        <button v-for="n in Math.max(0, app.referenceLimit - previews.length)" :key="n" type="button" class="slot add" :aria-label="'Добавить фото ' + (previews.length + n)" @click="$refs.input.click()">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <small v-if="n === 1">Добавить</small>
         </button>
-        <button type="button" class="remove" :aria-label="'Убрать фото ' + (index + 1)" @click="app.refFiles.splice(index, 1)"><svg class="ic-s" aria-hidden="true"><use href="#i-close" /></svg></button>
       </div>
-      <button v-for="n in Math.max(0, app.referenceLimit - previews.length)" :key="n" type="button" class="slot add" :aria-label="'Добавить фото ' + (previews.length + n)" @click="$refs.input.click()">
-        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        <small v-if="n === 1">Добавить</small>
-      </button>
-    </div>
-    <Teleport to="body"><img v-if="drag?.active" class="drag-preview" :src="previews[drag.from]" alt="" :style="{ left:drag.x+'px', top:drag.y+'px', width:drag.size+'px', aspectRatio:drag.aspect }"></Teleport>
-    <span class="visually-hidden" role="status">{{ announcement }}</span>
-    <small v-if="app.refFiles.length > app.referenceLimit" role="status">Для этой модели оставьте до {{ app.referenceLimit }} фото.</small>
-    <small v-else-if="previews.length > 1">{{ selected === null ? 'Перетащите фото, чтобы изменить порядок.' : 'Нажмите на место, куда переместить фото.' }}</small>
-    <small v-else-if="app.mode === 'video' && app.referenceLimit === 2">Первое фото — начальный кадр, второе — конечный.</small>
-    <div v-if="app.model.video_reference" class="video-ref">
-      <button v-if="!app.videoReference" type="button" class="video-add" @click="$refs.clip.click()">
+      <Teleport to="body"><img v-if="drag?.active" class="drag-preview" :src="previews[drag.from]" alt="" :style="{ left:drag.x+'px', top:drag.y+'px', width:drag.size+'px', aspectRatio:drag.aspect }"></Teleport>
+      <span class="visually-hidden" role="status">{{ announcement }}</span>
+      <small v-if="app.refFiles.length > app.referenceLimit" role="status">{{ app.referenceLimit ? 'Оставьте до ' + app.referenceLimit + ' фото.' : 'Уберите фото для выбранной модели.' }}</small>
+      <small v-else-if="previews.length > 1">{{ selected === null ? 'Перетащите фото, чтобы изменить порядок.' : 'Нажмите на место, куда переместить фото.' }}</small>
+      <small v-else-if="frameMode">Первое фото — начальный кадр, второе — конечный.</small>
+    </template>
+    <div v-if="app.videoLimit || app.visibleVideos.length" class="video-ref">
+      <div class="heading"><b>Видео <span v-if="app.videoLimit">{{ app.visibleVideos.length }}/{{ app.videoLimit }}</span></b><small>MP4 · до 10 МБ каждое</small></div>
+      <small v-if="app.visibleVideos.length > app.videoLimit" role="status">{{ app.videoLimit ? 'Оставьте до ' + app.videoLimit + ' видео.' : 'Модель не принимает видео. Уберите его или смените модель.' }}</small>
+      <div v-for="(url, index) in videoUrls" :key="url" class="clip">
+        <video :src="url" controls playsinline preload="metadata" />
+        <div class="video-actions">
+          <button type="button" v-if="app.videoLimit" class="pill-btn" @click="chooseVideo(index)">Заменить</button>
+          <button type="button" class="pill-btn" :aria-label="'Убрать видео ' + (index + 1)" @click="app.videoReferences.splice(index, 1)">Убрать</button>
+        </div>
+      </div>
+      <button v-if="app.visibleVideos.length < app.videoLimit" type="button" class="video-add" @click="chooseVideo(null)">
         <span class="sq"><svg class="ic-s" aria-hidden="true"><use href="#i-video" /></svg></span>
-        <span>Добавить видео<small>Один MP4 до 10 МБ</small></span>
+        <span>Добавить видео</span>
         <svg class="ic-s" aria-hidden="true"><use href="#i-add" /></svg>
       </button>
-      <template v-else>
-        <div class="heading"><b>Видеореференс</b><small>{{ (app.videoReference.size / 1024 ** 2).toLocaleString('ru', { maximumFractionDigits: 2 }) }} МБ</small></div>
-        <video :src="videoUrl" controls playsinline preload="metadata" />
-        <div class="video-actions">
-          <button type="button" class="pill-btn" @click="$refs.clip.click()"><svg class="ic-s" aria-hidden="true"><use href="#i-redo" /></svg>Заменить</button>
-          <button type="button" class="pill-btn" aria-label="Убрать видео" @click="app.videoReference = null">Убрать</button>
-        </div>
-      </template>
-      <input ref="clip" type="file" hidden accept="video/mp4" @change="pickVideo">
+      <input ref="clip" type="file" hidden :multiple="replaceIndex === null && app.videoLimit > 1" accept="video/mp4" @change="pickVideo">
     </div>
     <input ref="input" type="file" hidden :multiple="app.referenceLimit > 1" accept="image/jpeg,image/png,image/webp" @change="pick">
   </section>
@@ -51,7 +54,7 @@ const slots = ref(null)
 const drag = ref(null)
 const selected = ref(null)
 const announcement = ref('')
-const frameMode = computed(() => app.mode === 'video' && app.referenceLimit === 2)
+const frameMode = computed(() => app.model.keyframes && app.referenceLimit === 2)
 let ignoreClick = false
 function label(i) {
   if (frameMode.value && i < 2) return i ? 'Конец' : 'Начало'
@@ -112,17 +115,28 @@ function up(e) {
   }
   drag.value = null
 }
-const videoUrl = ref('')
-watch(() => app.videoReference, (file, _, cleanup) => {
-  videoUrl.value = file ? URL.createObjectURL(file) : ''
-  cleanup(() => { if (videoUrl.value) URL.revokeObjectURL(videoUrl.value) })
+const clip = ref(null)
+const replaceIndex = ref(null)
+const videoUrls = ref([])
+watch(() => [...app.visibleVideos], (files, _, cleanup) => {
+  const urls = files.map(file => URL.createObjectURL(file))
+  videoUrls.value = urls
+  cleanup(() => urls.forEach(url => URL.revokeObjectURL(url)))
 }, { immediate: true })
+function chooseVideo(index) {
+  replaceIndex.value = index
+  nextTick(() => clip.value.click())
+}
 function pickVideo(e) {
-  const file = e.target.files[0]
+  const files = [...e.target.files]
+  const index = replaceIndex.value
+  replaceIndex.value = null
   e.target.value = ''
-  if (!file) return
-  if (file.type !== 'video/mp4' || file.size > 10 * 1024 ** 2) return app.toast('Выберите MP4 до 10 МБ')
-  app.videoReference = file
+  if (!files.length) return
+  if (files.some(file => file.type !== 'video/mp4' || file.size > 10 * 1024 ** 2)) return app.toast('Выберите MP4 до 10 МБ')
+  if (index !== null) app.videoReferences.splice(index, 1, files[0])
+  else if (app.videoReferences.length + files.length > app.videoLimit) app.toast('Можно добавить до ' + app.videoLimit + ' видео')
+  else app.videoReferences.push(...files)
 }
 
 const previews = ref([])
@@ -139,7 +153,8 @@ function pick(e) {
 }
 </script>
 <style scoped>
-.video-ref { margin-top:12px; border-top:1px solid var(--color-rule); padding-top:10px; }
+.clip,.video-add { margin-top:10px; }
+.video-ref:not(:first-child) { margin-top:12px; border-top:1px solid var(--color-rule); padding-top:10px; }
 .video-add { display:grid; width:100%; align-items:center; grid-template-columns:auto 1fr auto; text-align:left; gap:var(--space-xs); padding:var(--space-xs); border-radius:var(--radius-ctl); background:var(--color-glass); border:1px dashed var(--color-rule); font-size:var(--text-2); font-weight:600; }
 .video-add small { display:block; font-weight:400; }
 .video-add > svg { color:var(--color-accent); }

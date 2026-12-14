@@ -35,6 +35,24 @@
               <label class="adm-f">Модель у провайдера<input v-model.trim="f.provider_model" maxlength="255" placeholder="gpt-image-1"></label>
             </div>
           </div>
+          <div v-if="['image', 'video'].includes(m.kind)" class="adm-sub limits">
+            <span class="ctl-label">Вложения к запросу</span>
+            <div class="limit-grid">
+              <div v-for="item in limits" :key="item.key" class="limit">
+                <label :for="item.key">{{ item.label }}<small>{{ item.max ? 'до ' + item.max : 'недоступно' }}</small></label>
+                <div class="stepper">
+                  <button type="button" :disabled="!f[item.key]" :aria-label="'Уменьшить — ' + item.label" @click="f[item.key]--">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg>
+                  </button>
+                  <input :id="item.key" v-model.number="f[item.key]" type="number" inputmode="numeric" min="0" :max="item.max" required :disabled="!item.max">
+                  <button type="button" :disabled="f[item.key] >= item.max" :aria-label="'Увеличить — ' + item.label" @click="f[item.key]++">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p class="adm-note">Укажите 0, чтобы отключить вложения этого типа.</p>
+          </div>
           <div v-if="['image', 'video'].includes(m.kind)" class="adm-sub quality-editor" data-admin-search-context="model-video">
             <span v-if="kind === 'image'" class="ctl-label" data-admin-search-context="model">Разрешение фото</span>
             <span v-else class="ctl-label">Качество</span>
@@ -66,10 +84,6 @@
             <button type="button" class="adm-btn soft sm add-rate" :disabled="kind === 'image' ? !nextResolution : f.rates.length >= 12" @click="addRate"><svg class="ic-s" aria-hidden="true"><use href="#i-add" /></svg>{{ kind === 'image' ? 'Добавить разрешение' : 'Добавить качество' }}</button>
           </div>
           <div v-if="m.kind === 'video'" class="adm-sub">
-            <label class="adm-check video-switch">
-              <span>Видеореференс<small class="adm-note">{{ videoSupported ? 'Один файл MP4 до 10 МБ' : 'Доступен для Seedance в Kie и тестовом режиме' }}</small></span>
-              <input v-model="f.video" type="checkbox" :disabled="!videoSupported">
-            </label>
             <span class="ctl-label">Форматы кадра</span>
             <div class="adm-bar"><label v-for="r in ratios" :key="r" class="adm-check"><input v-model="f.formats" type="checkbox" :value="r">{{ r }}</label></div>
           </div>
@@ -117,7 +131,17 @@ export default {
   }),
   computed: {
     list() { return this.models.filter((m) => m.kind === this.kind) },
-    videoSupported() { return ['kie', 'fake'].includes(this.f.driver) && fromPairs(this.f.extra).family === 'seedance' },
+    limits() {
+      const { driver, provider_model, extra } = this.f
+      const family = fromPairs(extra).family
+      const video = this.kind === 'video' && ['kie', 'fake'].includes(driver)
+      const multi = ['openai', 'fake'].includes(driver) || (driver === 'kie' && ['gpt-image/1.5-text-to-image', 'gpt-image/1.5-image-to-image'].includes(provider_model))
+      const photos = video ? ({ seedance: 9, veo: 2, kling: 2 }[family] ?? 1) : this.kind === 'image' && multi ? 4 : 1
+      return [
+        { key: 'photos', label: 'Фото', max: photos },
+        { key: 'videos', label: 'Видео', max: video && family === 'seedance' ? 3 : 0 },
+      ]
+    },
     unit() { return this.kind === 'video' ? 'Ток./сек.' : 'Ток./фото' },
     suggestions() {
       const family = fromPairs(this.f.extra).family
@@ -146,13 +170,15 @@ export default {
       this.f = {
         slug: m.slug, name: m.name, hint: m.hint || '', price: m.price, badge: m.badge || '', min_plan: m.min_plan, sort: m.sort,
         is_active: m.is_active, is_fast: m.is_fast, driver: m.driver, provider_model: m.provider_model || '',
-        video: !!m.options.video_reference, preferred: 0,
+        photos: m.options.reference_limit, videos: m.options.video_reference_limit ?? Number(!!m.options.video_reference),
+        preferred: 0,
         rates: Object.entries(m.quality_rates || {}).map(([key, suggested]) => ({
           key, original: key, suggested, price: (m.image_prices || m.options.quality_rates)?.[key] ?? '',
         })),
         formats: [...(m.options.formats || [])],
-        extra: toPairs(m.options, ['durations', 'formats', 'quality_rates', 'quality_levels', 'video_reference']),
+        extra: toPairs(m.options, ['durations', 'formats', 'quality_rates', 'quality_levels', 'video_reference', 'reference_limit', 'video_reference_limit']),
       }
+      this.f.photos ??= Math.min(4, this.limits[0].max)
     },
     add() {
       this.cancel()
@@ -177,10 +203,13 @@ export default {
     async save() {
       const m = this.edit, f = this.f
       const options = fromPairs(f.extra)
+      if (['image', 'video'].includes(m.kind)) {
+        options.reference_limit = f.photos
+        options.video_reference_limit = this.limits[1].max ? f.videos : 0
+      }
       if (m.kind === 'video') {
         if (m.options.durations) options.durations = m.options.durations
         options.formats = f.formats
-        options.video_reference = this.videoSupported && f.video
       }
       const keys = f.rates.map(r => r.key)
       if (f.preferred) keys.unshift(...keys.splice(f.preferred, 1))
@@ -218,8 +247,19 @@ export default {
 .rate-row .x:disabled { visibility:hidden; }
 .rate-row .x:hover { background:var(--color-surface); color:var(--color-danger); }
 .add-rate { justify-self:start; display:flex; gap:var(--space-2xs); align-items:center; min-height:40px; }
-.video-switch { justify-content:space-between; border-bottom:1px solid var(--color-rule); padding-bottom:var(--space-sm); }
-.video-switch small { display:block; }
+.limits { container-type:inline-size; }
+.limit-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-xs); }
+.limit { padding:10px; border-radius:16px; background:var(--color-surface-2); }
+.limit label { display:flex; align-items:center; justify-content:space-between; gap:4px; font-weight:600; }
+.limit small { color:var(--color-muted); font-weight:400; font-size:var(--text-cap); }
+.stepper { display:grid; grid-template-columns:42px minmax(0,1fr) 42px; margin-top:8px; align-items:center; }
+.stepper button { height:42px; display:grid; place-items:center; border:0; color:inherit; border-radius:12px; background:var(--color-surface); cursor:pointer; }
+.stepper button:last-child:enabled { color:var(--on-plasma); background:linear-gradient(125deg,var(--plasma-1,#3B82F6),var(--plasma-2,#A855F7),var(--plasma-3,#EC4899)); }
+.stepper button:disabled { opacity:.38; cursor:default; }
+.stepper svg { width:20px; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+.stepper input { appearance:textfield; font:inherit; font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; background:transparent; color:inherit; text-align:center; min-width:0; border:0; border-radius:10px; padding:0; height:42px; }
+.stepper input::-webkit-inner-spin-button,.stepper input::-webkit-outer-spin-button { appearance:none; }
+@container (max-width:330px) { .limit-grid { grid-template-columns:1fr; } .limit { display:grid; grid-template-columns:1fr 132px; align-items:center; } .limit label { display:grid; } .stepper { margin:0; } }
 @media (max-width:420px) {
   .rate-row,.rate-head { grid-template-columns:32px minmax(0,1.2fr) minmax(0,1fr) 36px; gap:var(--space-2xs); margin-inline:-6px; }
   .rate-row .adm-f select { padding-inline:var(--space-2xs); }

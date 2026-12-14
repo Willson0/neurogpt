@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Every balance change goes through here: a locked row of the bot table `users`, a ledger entry, one DB transaction.
  *
- * The bot keeps three counters. Spending takes sub_tokens first (while the subscription is active), then
+ * The bot keeps three counters. Spending takes sub_tokens first (free or active paid plan), then
  * temp_tokens (while temp_tokens_until has not passed), then tokens. Purchases and bonuses go to tokens, subscription
  * tokens to sub_tokens. A refund puts tokens back where they were taken from (into `tokens` once the
  * temporary or subscription ones have expired). Only the changed columns are written.
@@ -62,7 +62,7 @@ class Wallet
                 $n = min($left, abs((int) (($spend?->buckets ?? [])[$bucket] ?? 0)));
                 $alive = match ($bucket) {
                     'temp_tokens' => (int) $u->temp_tokens_until > BotTime::now(),
-                    'sub_tokens' => $u->hasActivePlan(),
+                    'sub_tokens' => $u->canUseSubTokens(),
                     default => true,
                 };
                 if ($n > 0) {

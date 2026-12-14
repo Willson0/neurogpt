@@ -46,7 +46,6 @@ Route::middleware(['throttle:guard', TelegramAuth::class, 'throttle:api'])->grou
     Route::get('me', [MeController::class, 'show']);
     Route::patch('me/models', [MeController::class, 'selectModel']);
     Route::get('transactions', [MeController::class, 'transactions']);
-    Route::post('bonus/daily', [MeController::class, 'dailyBonus']);
 
     Route::get('generations', [GenerationController::class, 'index']);
     Route::post('generations', [GenerationController::class, 'store'])->middleware('throttle:generate');

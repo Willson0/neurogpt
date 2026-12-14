@@ -95,7 +95,6 @@ return [
 
     'bonus' => [
         'signup' => 50,
-        'daily' => 5,
         'referral' => 50,
     ],
 

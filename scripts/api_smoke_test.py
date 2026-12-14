@@ -29,8 +29,6 @@ s,_=call('GET','/me',auth=init(1001,age=999999)); ok(s==401,'expired -> 401')
 s,_=call('GET','/me',auth=init(1001,token='1:OTHER')); ok(s==401,'foreign token -> 401')
 s,me=call('POST','/auth/telegram',auth=a); print(s,me.get('balance'));ok(s==200 and me['balance']==50,'auth creates user with signup bonus '+str(me)[:120])
 s,b=call('GET','/bootstrap',auth=a); ok(s==200 and len(b['models']['image'])==4 and len(b['photosets'])==6,'bootstrap')
-# daily bonus
-s,d=call('POST','/bonus/daily',auth=a); ok(s==200 and d['granted'],'daily bonus'); s,d2=call('POST','/bonus/daily',auth=a); ok(not d2['granted'],'daily bonus only once')
 # generation
 s,g=call('POST','/generations',{'kind':'image','prompt':'кот','model':'auto'},auth=a); ok(s==201,'create gen '+str(g)[:150]); gid=g['data'][0]['id'] if s==201 else 0
 time.sleep(4)
@@ -38,7 +36,7 @@ s,g=call('GET','/generations/%d'%gid,auth=a); ok(g['data']['status']=='done' and
 s,g=call('POST','/generations',{'kind':'image','prompt':'кот','model':'photo'},auth=a); ok(s==403 and g['code']=='model_locked','locked model 403')
 s,g=call('POST','/generations',{'kind':'video','prompt':'x'},auth=a); ok(s==403,'video needs pro')
 s,g=call('POST','/generations',{'kind':'image','prompt':''},auth=a); ok(s==422,'empty prompt 422')
-s,u=call('GET','/me',auth=a); bal=u['balance']; ok(bal==50+5-8,'balance after gen = %d'%bal)
+s,u=call('GET','/me',auth=a); bal=u['balance']; ok(bal==50-8,'balance after gen = %d'%bal)
 for i in range(6): call('POST','/generations',{'kind':'image','prompt':'a','model':'auto'},auth=a)
 s,g=call('POST','/generations',{'kind':'image','prompt':'a','model':'auto'},auth=a); ok(s==402 and g['code']=='insufficient_balance','402 when broke: %s'%str(g)[:100])
 # chat

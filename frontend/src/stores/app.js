@@ -70,7 +70,7 @@ export const useApp = defineStore('app', {
     negative: '',
     prompt: '',
     refFiles: [],
-    videoReference: null,
+    videoReferences: [],
     improving: false,
     improvementQuote: null,
     feedback: null,
@@ -113,7 +113,10 @@ export const useApp = defineStore('app', {
     durations() { return this.mode === 'video' ? (this.model.durations || []) : [] },
     durationOpt() { return this.durations.find((d) => d.seconds === this.duration) || this.durations.find(d => d.seconds === this.model.default_seconds) || this.durations[0] || null },
     styleName() { return (this.styles.find((x) => x.id === this.style)?.name || 'любой').toLowerCase() },
-    referenceLimit() { return this.model.reference_limit || 1 },
+    referenceLimit() { return this.model.reference_limit ?? 1 },
+    videoLimit() { return this.mode === 'video' ? (this.model.video_reference_limit ?? Number(!!this.model.video_reference)) : 0 },
+    visibleVideos() { return this.mode === 'video' ? this.videoReferences : [] },
+    overLimit() { return this.refFiles.length > this.referenceLimit || this.visibleVideos.length > this.videoLimit },
     songsOff: (s) => !s.features.songs,
     payMethods() { return ['card', 'stars'].filter((m) => this.payments[m]) },
     method() { return this.payMethods.includes(this.payMethod) ? this.payMethod : this.payMethods[0] || null },
@@ -179,7 +182,6 @@ export const useApp = defineStore('app', {
           try { localStorage.setItem('ng_seen', '1') } catch { /* private mode */ }
           if (!opened && data.user.balance > 0 && data.user.stats.created === 0) this.openSheet('first')
         }
-        this.refreshDailyBonus()
       } catch (e) {
         this.bootError = e instanceof ApiError ? e : new ApiError(0, { code: 'network' })
       } finally {
@@ -228,14 +230,6 @@ export const useApp = defineStore('app', {
     setUser(u) { if (u) this.user = u },
     async refreshUser() {
       try { this.setUser(await api.me()) } catch { /* keep the old value */ }
-    },
-    async refreshDailyBonus() {
-      if (!this.user?.daily_bonus_available) return
-      try {
-        const r = await api.dailyBonus()
-        this.setUser(r.user)
-        if (r.granted) this.toast(`Ежедневный бонус: +${r.amount}`, 'party')
-      } catch { /* not critical */ }
     },
 
     // ---------- navigation ----------
@@ -309,10 +303,6 @@ export const useApp = defineStore('app', {
       }
       if (m.bot_model && ['image', 'video'].includes(kind)) {
         try { await api.selectModel(kind, m.id) } catch (error) { this.handleActionError(error); return }
-      }
-      if (kind === 'video' && !m.video_reference && this.videoReference) {
-        this.videoReference = null
-        this.toast('Видео убрано. Эта модель не принимает видеореференсы')
       }
       this.modelSel[kind] = m.id
       tg.haptic('selection')
@@ -388,8 +378,8 @@ export const useApp = defineStore('app', {
     async start(extra = {}) {
       const photoset = extra.photoset || null
       if (!photoset && (this.improving || (['image', 'video'].includes(this.mode) && !this.prompt.trim()))) return
-      if (!photoset && ['image', 'video'].includes(this.mode) && this.refFiles.length > this.referenceLimit) {
-        return this.toast(`Оставьте до ${this.referenceLimit} фото для выбранной модели`)
+      if (!photoset && ['image', 'video'].includes(this.mode) && this.overLimit) {
+        return this.toast('Уберите лишние вложения для выбранной модели')
       }
       const kind = photoset?.kind || (this.mode === 'video' ? 'video' : this.mode === 'song' ? 'song' : 'image')
       if (kind === 'song' && this.songsOff) return this.toast('Песни скоро появятся', 'hourglass')
@@ -414,7 +404,7 @@ export const useApp = defineStore('app', {
           : {
             kind, model: this.model.id, prompt: this.prompt.trim(), format: kind === 'song' ? undefined : this.format.ratio,
             duration: kind === 'video' ? this.durationOpt?.seconds : kind === 'song' ? this.songDuration : undefined,
-            video_reference: kind === 'video' && model.video_reference ? this.videoReference : undefined,
+            video_references: kind === 'video' ? this.videoReferences : undefined,
             quality: ['image', 'video'].includes(kind) ? this.quality : undefined,
             count: kind === 'image' ? this.count : undefined,
             style: kind === 'image' && this.style !== 'any' ? this.style : undefined,
@@ -431,7 +421,7 @@ export const useApp = defineStore('app', {
           this.pollGeneration()
         } else {
           this.refFiles = []
-          if (kind === 'video') this.videoReference = null
+          if (kind === 'video') this.videoReferences = []
           this.beginGeneration(r, kind)
         }
       } catch (e) {

@@ -28,10 +28,8 @@ class UserResource extends JsonResource
             'plan_expires_at' => $u->activePlan() === 'free' ? null : $u->plan_expires_at?->toIso8601String(),
             'auto_renewal' => $u->auto_continue && $u->last_payment_method_id
                 && RenewSubscriptions::mandate($u->id)->first()?->renew_opt_in === true,
-            'streak' => $u->streak,
             'is_admin' => AdminOnly::allows($u),
             'is_owner' => AdminOnly::isOwner($u),
-            'daily_bonus_available' => ! $u->last_bonus_on || ! $u->last_bonus_on->isToday(),
             'invite_link' => $u->inviteLink(),
             'invited' => $u->newQuery()->where('referal_user_from', $u->id)->count(),
             'stats' => [

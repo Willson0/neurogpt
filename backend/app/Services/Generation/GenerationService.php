@@ -56,13 +56,16 @@ class GenerationService
             throw new ModelLocked($model->min_plan);
         }
 
-        $video = $data['video_reference'] ?? null;
-        if ($video && ! $model->acceptsVideoReference()) {
-            throw ValidationException::withMessages(['video_reference' => 'Модель не принимает видеореференсы']);
+        $videos = $data['video_references'] ?? (isset($data['video_reference']) ? [$data['video_reference']] : []);
+        if (count($videos) > $model->videoReferenceLimit()) {
+            throw ValidationException::withMessages(['video_reference' => $model->acceptsVideoReference()
+                ? 'Эта модель принимает до '.$model->videoReferenceLimit().' видео' : 'Модель не принимает видеореференсы']);
         }
         $references = $data['references'] ?? [];
-        if (count($references) > $model->referenceLimit()) {
-            throw ValidationException::withMessages(['references' => 'Эта модель принимает до '.$model->referenceLimit().' фото']);
+        $photos = count($references) + (int) ($file || ! empty($data['source_generation_id']));
+        if ($photos > $model->referenceLimit()) {
+            throw ValidationException::withMessages(['references' => $model->referenceLimit()
+                ? 'Эта модель принимает до '.$model->referenceLimit().' фото' : 'Модель не принимает фото']);
         }
         $prompt = trim((string) ($data['prompt'] ?? ''));
         $params = $this->params($kind, $model, $toolCfg, $data, $prompt);
@@ -94,7 +97,7 @@ class GenerationService
 
         $inputPath = isset($data['music'])
             ? $this->storeMusic($user, $file, $data['music_uploads'] ?? [])
-            : $this->storeInput($user, $file, $data['source_generation_id'] ?? null, $references, $video);
+            : $this->storeInput($user, $file, $data['source_generation_id'] ?? null, $references, $videos);
 
         try {
             $created = DB::transaction(function () use ($user, $kind, $model, $photoset, $tool, $prompt, $params, $inputPath, $unit, $count) {
@@ -288,10 +291,10 @@ class GenerationService
     }
 
     /** Saves the upload (re-encoded, metadata stripped) or copies the user's own finished picture. */
-    private function storeInput(User $user, ?UploadedFile $file, ?int $sourceId, array $references, ?UploadedFile $video): ?string
+    private function storeInput(User $user, ?UploadedFile $file, ?int $sourceId, array $references, array $videos): ?string
     {
         $files = $references ?: ($file ? [$file] : []);
-        if ($files || $video) {
+        if ($files || $videos) {
             $dir = 'inputs/'.$user->id.'/'.Str::uuid().'.refs';
             $first = null;
             $disk = Storage::disk('local');
@@ -304,8 +307,8 @@ class GenerationService
                     }
                     $first ??= $path;
                 }
-                if ($video) {
-                    $path = $disk->putFileAs($dir, $video, 'video.mp4');
+                foreach ($videos as $index => $video) {
+                    $path = $disk->putFileAs($dir, $video, "video-$index.mp4");
                     if (! $path) {
                         throw ValidationException::withMessages(['video_reference' => 'Не удалось сохранить видео']);
                     }

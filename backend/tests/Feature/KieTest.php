@@ -94,6 +94,24 @@ class KieTest extends TestCase
         }
     }
 
+    public function test_video_limits_are_enforced_before_billing_and_all_clips_reach_kie(): void
+    {
+        $this->fakeKie(['state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.test/out.mp4']])]);
+        $this->user(1, 500);
+        $model = AiModel::where('slug', 'seedance-mini')->firstOrFail();
+        $model->update(['options' => ['reference_limit' => 0, 'video_reference_limit' => 2] + $model->options]);
+        $params = ['kind' => 'video', 'model' => $model->slug, 'prompt' => 'Animate'];
+        $videos = array_map(fn ($n) => UploadedFile::fake()->create("$n.mp4", 100, 'video/mp4'), range(1, 3));
+        $photo = UploadedFile::fake()->image('photo.jpg', 96, 96);
+        foreach ([['file' => $photo], ['references' => [$photo]], ['video_references' => $videos]] as $extra) {
+            $this->as(1)->post('/api/generations', $params + $extra)->assertUnprocessable();
+        }
+        $this->assertSame(500, User::findOrFail(1)->balance);
+        $this->as(1)->post('/api/generations', $params + ['video_references' => array_slice($videos, 0, 2)])->assertCreated();
+        $this->assertCount(2, $this->sent[0]['input']['reference_video_urls']);
+        $this->assertSame([], Storage::disk('local')->allFiles('inputs'));
+    }
+
     public function test_multiple_references_are_validated_sent_and_cleaned_up(): void
     {
         $this->fakeKie(['state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.test/out.mp4']])]);

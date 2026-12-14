@@ -157,12 +157,19 @@ class AiModel extends Model
 
     public function referenceLimit(): int
     {
+        $max = $this->photoCapacity();
+
+        return max(0, min($max, (int) $this->option('reference_limit', min(4, $max))));
+    }
+
+    public function photoCapacity(): int
+    {
         if ($this->kind === 'image' && (in_array($this->driver, ['openai', 'fake'], true) || $this->isKieImage15())) {
             return 4;
         }
         if ($this->kind === 'video' && in_array($this->driver, ['kie', 'fake'], true)) {
             return match ($this->option('family')) {
-                'seedance' => 4,
+                'seedance' => 9,
                 'veo', 'kling' => 2,
                 default => 1,
             };
@@ -177,10 +184,22 @@ class AiModel extends Model
             && in_array($this->provider_model, ['gpt-image/1.5-text-to-image', 'gpt-image/1.5-image-to-image'], true);
     }
 
-    public function acceptsVideoReference(): bool
+    public function videoCapacity(): int
     {
         return $this->kind === 'video' && in_array($this->driver, ['kie', 'fake'], true)
-            && $this->option('family') === 'seedance' && $this->option('video_reference') === true;
+            && $this->option('family') === 'seedance' ? 3 : 0;
+    }
+
+    public function videoReferenceLimit(): int
+    {
+        $legacy = $this->option('video_reference') === true ? 1 : 0;
+
+        return max(0, min($this->videoCapacity(), (int) $this->option('video_reference_limit', $legacy)));
+    }
+
+    public function acceptsVideoReference(): bool
+    {
+        return $this->videoReferenceLimit() > 0;
     }
 
     /** Keep existing prices when switching from detail levels to output resolutions. */

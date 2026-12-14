@@ -112,6 +112,9 @@ class Settings
 
     private static function set(string $key, mixed $value): void
     {
+        if ($key === 'bonus' && is_array($value)) {
+            unset($value['daily']); // Legacy setting. Only the bot grants daily tokens.
+        }
         if ($key === 'yookassa' && is_array($value)) {
             // Only the encrypted form is stored; config gets the plain key for the API client.
             $enc = $value['secret_key_enc'] ?? null;

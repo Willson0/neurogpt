@@ -80,6 +80,20 @@ class BotDatabaseTest extends TestCase
         $this->assertSame(0, DB::table('wa_transactions')->where('user_id', 777)->count(), 'no signup bonus for a bot user');
     }
 
+    public function test_free_bot_allowance_is_spent_and_refunded_without_paid_access(): void
+    {
+        $this->botUser(791, ['sub' => 'free', 'end_sub_time' => 0, 'sub_tokens' => 20, 'tokens' => 7]);
+        $this->as(791)->getJson('/api/me')->assertJsonPath('balance', 27)
+            ->assertJsonPath('balance_parts.sub_tokens', 20)->assertJsonPath('balance_parts.tokens', 7);
+        $user = User::findOrFail(791);
+        $this->assertFalse($user->hasActivePlan());
+        $wallet = app(Wallet::class);
+        $spend = $wallet->debit($user, 23, 'Test');
+        $this->assertSame(['sub_tokens' => -20, 'tokens' => -3], $spend->buckets);
+        $wallet->refund($user, 23, 'Test', spend: $spend);
+        $this->assertDatabaseHas('users', ['id' => 791, 'sub_tokens' => 20, 'tokens' => 7]);
+    }
+
     public function test_expired_temp_and_subscription_tokens_do_not_count(): void
     {
         $this->botUser(778, ['tokens' => 10, 'sub_tokens' => 500, 'sub' => 'pro', 'end_sub_time' => now()->subDay()->getTimestamp(),

@@ -85,7 +85,7 @@ class SettingsController extends Controller
 
         return [
             'bonus' => [
-                'v' => ['required', 'array:signup,daily,referral'],
+                'v' => ['required', 'array:signup,referral'],
                 'v.*' => ['integer', 'between:0,1000000'],
             ],
             'limits' => [

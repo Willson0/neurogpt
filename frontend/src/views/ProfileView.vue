@@ -26,7 +26,6 @@
     <div class="bento">
       <div class="stat glass"><span>Создано</span><b>{{ fmt(u.stats ? u.stats.created : 0) }}</b></div>
       <div class="stat glass"><span>Потрачено</span><b>{{ fmt(u.stats ? u.stats.spent : 0) }}</b></div>
-      <div class="stat glass"><span>Серия</span><b>{{ u.streak || 0 }} <Sticker name="fire" :size="22" /></b></div>
     </div>
     <ul class="list glass">
       <li>

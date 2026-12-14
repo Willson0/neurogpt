@@ -56,7 +56,7 @@ class CatalogController extends Controller
     public function updateModel(Request $request, AiModel $model)
     {
         abort_unless(in_array($model->kind, self::KINDS, true), 404);
-        $data = $this->modelData($request, false, $model->kind);
+        $data = $this->modelData($request, false, $model);
         DB::transaction(function () use ($model, $data) {
             if ($model->bot && in_array($model->kind, ['text', 'image'], true) && ! empty($data['provider_model'])) {
                 $model->bot->name = Str::limit($data['provider_model'], 100, '');
@@ -80,7 +80,7 @@ class CatalogController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    private function modelData(Request $request, bool $creating, ?string $kind = null): array
+    private function modelData(Request $request, bool $creating, ?AiModel $model = null): array
     {
         $data = $request->validate([
             'kind' => [Rule::requiredIf($creating), Rule::in(self::KINDS)],
@@ -102,7 +102,22 @@ class CatalogController extends Controller
         }
         if (array_key_exists('options', $data)) {
             $data['options'] = $this->options($data['options']);
-            if (($kind ?? $data['kind']) === 'image') {
+            $candidate = new AiModel([
+                'kind' => $model?->kind ?? $data['kind'],
+                'driver' => $data['driver'] ?? $model?->driver,
+                'provider_model' => $data['provider_model'] ?? $model?->provider_model,
+                'options' => $data['options'],
+            ]);
+            foreach (['reference_limit' => $candidate->photoCapacity(), 'video_reference_limit' => $candidate->videoCapacity()] as $key => $max) {
+                if (array_key_exists($key, $request->input('options') ?? [])) {
+                    $value = $request->input("options.$key");
+                    validator([$key => $value], [$key => "required|integer|between:0,$max"], [
+                        "$key.between" => "Допустимое число вложений от 0 до $max",
+                    ])->validate();
+                    $data['options'][$key] = (int) $value;
+                }
+            }
+            if ($candidate->kind === 'image') {
                 $levels = $data['options']['quality_levels'] ?? [];
                 $keys = array_map([ImageResolution::class, 'key'], $levels);
                 if (array_diff($keys, array_keys(ImageResolution::PRESETS)) || count(array_unique($keys)) !== count($keys)) {

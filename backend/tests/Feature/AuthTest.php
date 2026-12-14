@@ -76,9 +76,11 @@ class AuthTest extends TestCase
         $this->assertArrayNotHasKey('prompt', $res->json('photosets.0'));
     }
 
-    public function test_daily_bonus_is_granted_once_a_day(): void
+    public function test_the_app_does_not_grant_daily_tokens(): void
     {
-        $this->as(1)->postJson('/api/bonus/daily')->assertJsonPath('granted', true)->assertJsonPath('user.balance', 55);
-        $this->as(1)->postJson('/api/bonus/daily')->assertJsonPath('granted', false)->assertJsonPath('user.balance', 55);
+        $this->as(1)->getJson('/api/me')->assertJsonPath('balance', 50)->assertJsonMissingPath('daily_bonus_available');
+        $this->travel(1)->day();
+        $this->as(1)->postJson('/api/bonus/daily')->assertNotFound();
+        $this->as(1)->getJson('/api/me')->assertJsonPath('balance', 50);
     }
 }

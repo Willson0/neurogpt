@@ -45,6 +45,7 @@ class GenerationRunner
             return;
         }
 
+        $prepared = null;
         $g = Generation::with(['model', 'user', 'photoset'])->findOrFail($id);
 
         try {
@@ -63,6 +64,11 @@ class GenerationRunner
                 return;
             }
             $inputPath = $g->input_path ? Storage::disk('local')->path($g->input_path) : null;
+
+            if ($inputPath && $g->kind === 'video') {
+                $prepared = VideoReferences::prepare($inputPath, (int) $g->params['duration']);
+                $inputPath = $prepared ? Storage::disk('local')->path($prepared) : $inputPath;
+            }
 
             if ($provider instanceof AsyncProvider) {
                 $submitted = $provider instanceof KieProvider && in_array($g->params['music']['operation'] ?? null, ['persona', 'boost_style'], true)
@@ -84,6 +90,10 @@ class GenerationRunner
             $this->fail($g, $e);
 
             return;
+        } finally {
+            if ($prepared !== null) {
+                Storage::disk('local')->deleteDirectory(dirname($prepared));
+            }
         }
 
         $this->complete($g, $result);

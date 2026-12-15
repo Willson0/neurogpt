@@ -28,6 +28,9 @@
     <div v-if="app.videoLimit || app.visibleVideos.length" class="video-ref">
       <div class="heading"><b>Видео <span v-if="app.videoLimit">{{ app.visibleVideos.length }}/{{ app.videoLimit }}</span></b><small>MP4 · до 10 МБ каждое</small></div>
       <small v-if="app.visibleVideos.length > app.videoLimit" role="status">{{ app.videoLimit ? 'Оставьте до ' + app.videoLimit + ' видео.' : 'Модель не принимает видео. Уберите его или смените модель.' }}</small>
+      <small v-else-if="app.durationOpt && videoUrls.length" class="trim-note" role="status">
+        Для генерации возьмём первые <strong>{{ app.durationOpt.seconds }} с</strong> каждого видео. Короткие ролики используем целиком.
+      </small>
       <div v-for="(url, index) in videoUrls" :key="url" class="clip">
         <video :src="url" controls playsinline preload="metadata" />
         <div class="video-actions">
@@ -153,6 +156,9 @@ function pick(e) {
 }
 </script>
 <style scoped>
+.trim-note { display:block; margin-top:8px; padding-left:10px; border-left:2px solid #ff4f00; line-height:1.45; }
+.trim-note strong { color:var(--color-ink); font-family:"Helvetica Neue",Arial,sans-serif; font-variant-numeric:tabular-nums; }
+.clip + .clip { border-top:1px solid var(--color-rule); padding-top:10px; }
 .clip,.video-add { margin-top:10px; }
 .video-ref:not(:first-child) { margin-top:12px; border-top:1px solid var(--color-rule); padding-top:10px; }
 .video-add { display:grid; width:100%; align-items:center; grid-template-columns:auto 1fr auto; text-align:left; gap:var(--space-xs); padding:var(--space-xs); border-radius:var(--radius-ctl); background:var(--color-glass); border:1px dashed var(--color-rule); font-size:var(--text-2); font-weight:600; }

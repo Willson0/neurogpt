@@ -13,11 +13,30 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 class KieTest extends TestCase
 {
     private array $sent = [];
+
+    private array $uploads = [];
+
+    private function clip(int $seconds = 1, bool $audio = false): UploadedFile
+    {
+        $args = ['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=96x64:r=30000/1001'];
+        if ($audio) {
+            array_push($args, '-f', 'lavfi', '-i', 'sine=frequency=440');
+        }
+        $file = tempnam(sys_get_temp_dir(), 'test-video-');
+        try {
+            (new Process([...$args, '-t', (string) $seconds, '-c:v', 'libx264', '-f', 'mp4', '-y', $file]))->mustRun();
+
+            return UploadedFile::fake()->createWithContent('ref.mp4', file_get_contents($file))->mimeType('video/mp4');
+        } finally {
+            unlink($file);
+        }
+    }
 
     protected function setUp(): void
     {
@@ -38,6 +57,9 @@ class KieTest extends TestCase
             'api.kie.ai/api/v1/jobs/recordInfo*' => Http::response(['code' => 200, 'data' => $record]),
             'kieai.redpandaai.co/*' => function ($request) use ($identifyFrames) {
                 if (str_ends_with($request->url(), '/file-stream-upload')) {
+                    $part = collect($request->data())->firstWhere('name', 'file');
+                    $this->uploads[] = (string) $part['contents'];
+
                     return Http::response(['code' => 200, 'data' => ['downloadUrl' => 'https://files.kie.test/ref.mp4']]);
                 }
                 $bytes = base64_decode(explode(',', $request['base64Data'], 2)[1]);
@@ -73,6 +95,45 @@ class KieTest extends TestCase
         Http::assertSent(fn ($r) => str_contains($r->url(), '/sendVideo'));
     }
 
+    public function test_uploaded_clips_are_limited_to_selected_seconds_with_optional_audio(): void
+    {
+        $this->fakeKie(['state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.test/out.mp4']])]);
+        $this->user(1, 1000);
+        $model = AiModel::where('slug', 'seedance-mini')->firstOrFail();
+        $model->update(['options' => ['video_reference_limit' => 3, 'video_seconds' => [5, 10]] + $model->options]);
+        $this->as(1)->post('/api/generations', [
+            'kind' => 'video', 'model' => $model->slug, 'prompt' => 'Animate', 'duration' => 10,
+            'video_references' => [$this->clip(40, true), $this->clip(2), $this->clip(12)],
+        ])->assertCreated();
+        $this->assertCount(3, $this->uploads);
+        foreach ([10, 2, 10] as $i => $seconds) {
+            $probe = new Process(['ffprobe', '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,duration', '-of', 'json', 'pipe:0']);
+            $probe->setInput($this->uploads[$i])->mustRun();
+            $info = json_decode($probe->getOutput(), true);
+            $this->assertSame($i ? ['video'] : ['video', 'audio'], array_column($info['streams'], 'codec_type'));
+            $this->assertEqualsWithDelta($seconds, (float) $info['format']['duration'], 0.04);
+            foreach ($info['streams'] as $stream) {
+                $this->assertLessThanOrEqual(10, (float) $stream['duration']);
+            }
+        }
+    }
+
+    public function test_invalid_clip_prevents_all_uploads_and_refunds_generation(): void
+    {
+        $this->fakeKie([]);
+        $this->user(1, 1000);
+        $model = AiModel::where('slug', 'seedance-mini')->firstOrFail();
+        $model->update(['options' => ['video_reference_limit' => 2] + $model->options]);
+        $this->as(1)->post('/api/generations', [
+            'kind' => 'video', 'model' => $model->slug, 'prompt' => 'Animate',
+            'video_references' => [$this->clip(), UploadedFile::fake()->create('broken.mp4', 100, 'video/mp4')],
+        ])->assertCreated();
+        $this->assertSame([], $this->uploads);
+        $this->assertSame([], $this->sent);
+        $this->assertSame(1000, User::findOrFail(1)->balance);
+        $this->assertSame([], Storage::disk('local')->allFiles('inputs'));
+    }
+
     public function test_required_references_and_custom_duration_reach_provider(): void
     {
         $this->fakeKie(['state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.test/out.mp4']])]);
@@ -82,7 +143,7 @@ class KieTest extends TestCase
             'video_reference_min' => 1, 'video_reference_limit' => 1] + $model->options]);
         $params = ['kind' => 'video', 'model' => $model->slug, 'prompt' => 'Animate'];
         $photo = ['references' => [UploadedFile::fake()->image('photo.jpg', 96, 96)]];
-        $video = ['video_references' => [UploadedFile::fake()->create('ref.mp4', 100, 'video/mp4')]];
+        $video = ['video_references' => [$this->clip()]];
         foreach ([[], $photo, $video, $photo + $video + ['duration' => 5]] as $extra) {
             $this->as(1)->post('/api/generations', $params + $extra)->assertUnprocessable();
         }
@@ -97,7 +158,7 @@ class KieTest extends TestCase
         $this->user(1, 500);
         $model = AiModel::where('slug', 'seedance-mini')->firstOrFail();
         $params = ['kind' => 'video', 'model' => $model->slug, 'prompt' => 'Animate'];
-        $video = UploadedFile::fake()->create('ref.mp4', 100, 'video/mp4');
+        $video = $this->clip();
         $this->as(1)->post('/api/generations', $params + ['video_reference' => $video])->assertUnprocessable();
         $model->update(['options' => ['video_reference' => true] + $model->options]);
         $this->as(1)->post('/api/generations', $params + ['video_reference' => [$video, $video]])->assertUnprocessable();
@@ -119,7 +180,7 @@ class KieTest extends TestCase
         $model = AiModel::where('slug', 'seedance-mini')->firstOrFail();
         $model->update(['options' => ['reference_limit' => 0, 'video_reference_limit' => 2] + $model->options]);
         $params = ['kind' => 'video', 'model' => $model->slug, 'prompt' => 'Animate'];
-        $videos = array_map(fn ($n) => UploadedFile::fake()->create("$n.mp4", 100, 'video/mp4'), range(1, 3));
+        $videos = array_map(fn ($n) => $this->clip(), range(1, 3));
         $photo = UploadedFile::fake()->image('photo.jpg', 96, 96);
         foreach ([['file' => $photo], ['references' => [$photo]], ['video_references' => $videos]] as $extra) {
             $this->as(1)->post('/api/generations', $params + $extra)->assertUnprocessable();
@@ -137,7 +198,7 @@ class KieTest extends TestCase
         $model = AiModel::where('slug', 'veo-lite')->firstOrFail();
         $model->update(['options' => ['reference_limit' => 12, 'video_reference_limit' => 5] + $model->options]);
         $photos = array_map(fn ($n) => UploadedFile::fake()->image("$n.jpg", 80 + $n, 80), range(1, 12));
-        $clips = array_map(fn ($n) => UploadedFile::fake()->create("$n.mp4", 100, 'video/mp4'), range(1, 5));
+        $clips = array_map(fn ($n) => $this->clip(), range(1, 5));
         foreach (['video_reference' => $clips[0], 'video_references' => $clips] as $key => $value) {
             $this->as(1)->post('/api/generations', ['kind' => 'image', 'prompt' => 'Sky', $key => $value])->assertUnprocessable();
         }

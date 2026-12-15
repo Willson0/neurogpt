@@ -19,6 +19,7 @@
           <small v-if="n === 1">Добавить</small>
         </button>
       </div>
+      <ImageTransfer v-if="app.referenceLimit" zone=".composer-group" multiple @images="files => { emit('expand'); app.addReferences(files) }" />
       <Teleport to="body"><img v-if="drag?.active" class="drag-preview" :src="previews[drag.from]" alt="" :style="{ left:drag.x+'px', top:drag.y+'px', width:drag.size+'px', aspectRatio:drag.aspect }"></Teleport>
       <span class="visually-hidden" role="status">{{ announcement }}</span>
       <small v-if="app.refFiles.length > app.referenceLimit" role="status">{{ app.referenceLimit ? 'Оставьте до ' + app.referenceLimit + ' фото.' : 'Уберите фото для выбранной модели.' }}</small>
@@ -49,10 +50,12 @@
   </section>
 </template>
 <script setup>
+import ImageTransfer from './ImageTransfer.vue'
 import VideoPlayer from './VideoPlayer.vue'
 import { computed, nextTick, ref, watch, onBeforeUnmount } from 'vue'
 import { useApp } from '../stores/app'
 import { tg } from '../services/telegram'
+const emit = defineEmits(['expand'])
 const app = useApp()
 const slots = ref(null)
 const drag = ref(null)

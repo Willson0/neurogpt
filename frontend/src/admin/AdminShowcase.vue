@@ -63,6 +63,7 @@
                     <button type="button" class="adm-btn soft sm" :disabled="!!gen.id || bulk.on || busy" @click="pickExample(it, true)">Сгенерировать по фото</button>
                   </template>
                   <label class="adm-btn soft sm adm-file-btn" :class="{ off: isGenerating(it) || busy }">Загрузить пример<input type="file" :disabled="isGenerating(it) || busy" :accept="f.kind === 'video' ? 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime' : 'image/jpeg,image/png,image/webp'" class="visually-hidden" @change="upload"></label>
+                  <ImageTransfer zone=".adm-cover" compact :disabled="isGenerating(it) || busy" @images="uploadFile($event[0])" />
                   <button v-if="f.cover_url" type="button" class="adm-btn danger sm" :disabled="isGenerating(it) || busy" @click="f.cover_url = ''">Убрать</button>
                   <p class="adm-note">{{ it.id ? 'Пример создаётся по сохранённому промпту без списания токенов.' : 'Сохраните пресет, чтобы сгенерировать пример.' }}</p>
                 </div>
@@ -98,6 +99,7 @@
 </template>
 
 <script>
+import ImageTransfer from '../components/ImageTransfer.vue'
 import { adminApi, api, ApiError } from '../services/api'
 import { section, errorText } from './shared'
 import AdminExamplePicker from './AdminExamplePicker.vue'
@@ -108,7 +110,7 @@ const local = (iso) => { if (!iso) return ''; const d = new Date(iso); d.setMinu
 export default {
   name: 'AdminShowcase',
   mixins: [section],
-  components: { AdminExamplePicker, MediaExpandButton },
+  components: { ImageTransfer, AdminExamplePicker, MediaExpandButton },
   props: { searchContext: { type: String, default: '' } },
   data: () => ({
     tabs: { photosets: 'Фото- и видеосеты', news: 'Новости' }, tab: 'photosets', items: { photosets: [], news: [] }, edit: null, f: {}, confirming: false, gen: { id: null }, picker: null, models: [], bulk: { on: false, done: 0, total: 0, stop: false },
@@ -176,6 +178,9 @@ export default {
     upload(e) {
       const file = e.target.files[0]
       e.target.value = ''
+      return this.uploadFile(file)
+    },
+    uploadFile(file) {
       const draft = this.f
       if (file) return this.run(async () => { draft.cover_url = (await adminApi.upload(file, draft.kind)).url }, 'Обложка загружена')
     },

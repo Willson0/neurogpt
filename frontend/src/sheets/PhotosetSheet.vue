@@ -1,10 +1,12 @@
 <template>
-  <VideoPlayer v-if="videoExample" :src="ps.cover_url" class="pset-img" />
-  <img v-else-if="ps?.cover_url" :src="ps.cover_url" class="pset-img" alt="">
-  <h3 id="sheetTitle">{{ ps ? ps.name : '' }}</h3>
-  <p v-if="model" class="pset-cost">{{ price === 0 ? 'Бесплатно' : `Списание ${tok(price)}` }}</p>
-  <p v-else class="pset-cost">Модель пресета временно недоступна</p>
-  <p class="lead">{{ ps ? ps.description : '' }}</p>
+  <div class="preset-body" tabindex="0">
+    <VideoPlayer v-if="videoExample" :src="ps.cover_url" class="pset-img" />
+    <img v-else-if="ps?.cover_url" :src="ps.cover_url" class="pset-img" alt="">
+    <h3 id="sheetTitle">{{ ps ? ps.name : '' }}</h3>
+    <p v-if="model" class="pset-cost">{{ price === 0 ? 'Бесплатно' : `Списание ${tok(price)}` }}</p>
+    <p v-else class="pset-cost">Модель пресета временно недоступна</p>
+    <p class="lead">{{ ps ? ps.description : '' }}</p>
+  </div>
   <button type="button" class="bigbtn shine" :disabled="!model" @click="use"><span class="lbl">Использовать</span></button>
 </template>
 

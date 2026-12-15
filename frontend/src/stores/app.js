@@ -265,6 +265,7 @@ export const useApp = defineStore('app', {
       this.mediaPreview = media
     },
     closeMediaPreview() { this.mediaPreview = null },
+    toastError(text) { this.toastState = { id: Date.now() + Math.random(), text, error: true } },
     toast(text, sticker = null) { this.toastState = { id: Date.now() + Math.random(), text, sticker } },
     kick(v) { this.plasma.target = Math.min(1.25, Math.max(this.plasma.target, v)) },
 
@@ -276,7 +277,7 @@ export const useApp = defineStore('app', {
     addReferences(files) {
       if (!files.length) return
       if (files.length + this.refFiles.length > this.referenceLimit) {
-        this.toast(`Для этой модели можно выбрать до ${this.referenceLimit} фото`)
+        this.toastError(`Для этой модели можно выбрать до ${this.referenceLimit} фото`)
         return
       }
       for (const file of files) {
@@ -339,7 +340,7 @@ export const useApp = defineStore('app', {
     async improvePrompt() {
       const original = this.prompt
       const p = original.trim()
-      if (p.length < 2) return this.toast('Сначала пара слов')
+      if (p.length < 2) return this.toastError('Сначала пара слов')
       if (this.improving) return
       const mode = this.mode
       this.improving = true

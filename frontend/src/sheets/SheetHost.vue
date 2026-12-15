@@ -1,6 +1,6 @@
 <template>
   <div v-if="rendered" class="scrim" data-haptic :class="{ open }" @click="app.closeSheet()" />
-  <div v-if="rendered" ref="sheet" :class="['sheet', open ? 'open' : '', dragging ? 'dragging' : '']" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"
+  <div v-if="rendered" ref="sheet" :class="['sheet', { 'preset-sheet': ['photoset', 'psetUpload'].includes(rendered.name) }, open ? 'open' : '', dragging ? 'dragging' : '']" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"
        :style="{ '--drag': drag + 'px' }"
        @pointerdown="down" @pointermove="move" @pointerup="end" @pointercancel="end">
     <div class="grabber" aria-hidden="true" />
@@ -53,7 +53,7 @@ export default {
   methods: {
     down(e) {
       const sheet = this.$refs.sheet
-      if (sheet.scrollTop > 0 || e.target.closest('button, input, textarea, label, summary')) return
+      if (e.target.closest('.preset-body') || sheet.scrollTop > 0 || e.target.closest('button, input, textarea, label, summary')) return
       this.y0 = e.clientY; this.dragging = true
       sheet.setPointerCapture(e.pointerId)
     },

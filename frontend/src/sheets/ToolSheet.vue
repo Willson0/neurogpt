@@ -1,10 +1,7 @@
 <template>
   <h3 id="sheetTitle">{{ info.name }}</h3>
   <p class="lead">{{ info.hint }}. Спишется {{ tok(info.cost) }}.</p>
-  <label class="pill-btn psetfile">
-    <input type="file" accept="image/jpeg,image/png,image/webp" class="visually-hidden" @change="pick">
-    <svg class="ic-s" aria-hidden="true"><use :href="file ? '#i-check' : '#i-clip'" /></svg><span class="fname">{{ file ? file.name : 'Выбрать фото' }}</span>
-  </label>
+  <SheetPhotoInput v-model="file" />
 
   <div v-if="info.input === 'choice'" style="display:grid;gap:var(--space-xs)">
     <span class="ctl-label">Стиль</span>
@@ -21,10 +18,12 @@
 </template>
 
 <script>
+import SheetPhotoInput from '../components/SheetPhotoInput.vue'
 import { useApp } from '../stores/app'
-import { tok, checkImage } from '../services/format'
+import { tok } from '../services/format'
 
 export default {
+  components: { SheetPhotoInput },
   name: 'ToolSheet',
   props: { tool: { type: String, required: true } },
   data: () => ({ file: null, text: '', option: '' }),
@@ -36,16 +35,9 @@ export default {
   created() { this.option = this.info.options?.[0]?.id || '' },
   methods: {
     tok,
-    pick(e) {
-      const f = e.target.files[0] || null
-      e.target.value = ''
-      const err = f && checkImage(f, this.app.limits.upload_mb)
-      if (err) return this.app.toast(err, 'cry')
-      this.file = f
-    },
     async go() {
-      if (!this.file) return this.app.toast('Сначала выберите фото')
-      if (this.required && !this.text.trim()) return this.app.toast('Напишите, что нужно сделать')
+      if (!this.file) return this.app.toastError('Сначала выберите фото')
+      if (this.required && !this.text.trim()) return this.app.toastError('Напишите, что нужно сделать')
       const extra = this.info.input === 'choice' ? { option: this.option } : { prompt: this.text.trim() }
       this.app.closeSheet()
       await this.app.startTool(this.tool, this.file, null, extra)

@@ -8,9 +8,14 @@
         <option v-for="model in models" :key="model.id" :value="model.slug">{{ model.name }}</option>
       </select>
     </label>
-    <label v-if="withPhoto" class="adm-f">Фото для примера
-      <input type="file" accept="image/jpeg,image/png,image/webp" @change="file = $event.target.files[0] || null">
-    </label>
+    <div v-if="withPhoto" class="adm-actions">
+      <label class="adm-btn soft sm adm-file-btn">
+        {{ file ? 'Заменить фото' : 'Выбрать фото для примера' }}
+        <input class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" @change="file = $event.target.files[0] || file">
+      </label>
+      <ImageTransfer zone=".adm-example-picker" compact @images="file = $event[0]" />
+    </div>
+    <small v-if="file" class="adm-note" style="overflow-wrap:anywhere">{{ file.name }}</small>
     <div class="adm-actions">
       <button type="button" class="adm-btn sm" :disabled="!modelValue || (withPhoto && !file)" @click="$emit('generate', file)">Запустить</button>
       <button type="button" class="adm-btn soft sm" @click="$emit('cancel')">Отмена</button>
@@ -19,7 +24,9 @@
 </template>
 
 <script>
+import ImageTransfer from '../components/ImageTransfer.vue'
 export default {
+  components: { ImageTransfer },
   name: 'AdminExamplePicker',
   props: {
     modelValue: { type: String, required: true },

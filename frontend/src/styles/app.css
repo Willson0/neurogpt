@@ -557,3 +557,11 @@ svg { display: block; flex-shrink: 0; }
 .psetfile { max-width: 100%; min-width: 0; overflow: hidden; }
 .psetfile span { flex: 0 1 auto; white-space: nowrap; }
 .sheet h3, .sheet .lead { overflow-wrap: anywhere; }
+
+.sheet.preset-sheet { display:flex; flex-direction:column; overflow:hidden; gap:12px; }
+.preset-sheet .grabber { align-self:center; flex:none; }
+.preset-body { min-height:0; display:flex; flex-direction:column; gap:12px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:2px 3px 8px; }
+.preset-body > * { flex:none; min-width:0; }
+.preset-body .lead { margin:0; line-height:1.45; overflow-wrap:anywhere; }
+.preset-body .pset-img { max-height:38dvh; }
+.preset-sheet > .bigbtn { flex:none; min-height:50px; }

@@ -32,7 +32,7 @@
     <div v-else-if="hasRef" class="composer-group">
       <div class="prompt glass">
         <label for="prompt" class="visually-hidden">Запрос</label>
-        <textarea id="prompt" v-model="app.prompt" name="prompt" rows="3" maxlength="4000" :placeholder="placeholders[app.mode]" @input="app.kick(0.75)" @focus="app.kick(0.6)" @keydown.enter="onEnter" @paste="onPaste" />
+        <textarea id="prompt" v-model="app.prompt" name="prompt" rows="3" maxlength="4000" :placeholder="placeholders[app.mode]" @input="app.kick(0.75)" @focus="app.kick(0.6)" @keydown.enter="onEnter" />
         <div class="prompt-row">
           <button v-if="app.referenceLimit || app.videoLimit || refCount" type="button" class="pill-btn photos-toggle" aria-controls="reference-picker" :aria-expanded="refsOpen" @click="refsOpen = !refsOpen">
             <svg class="ic-s" aria-hidden="true"><use href="#i-clip" /></svg>
@@ -49,7 +49,7 @@
         </div>
         <small v-if="app.missingRefs" role="status">{{ app.missingRefs }}</small>
         <div id="reference-picker" class="ref-fold" :class="{ expanded: refsOpen }" :inert="!refsOpen" :aria-hidden="!refsOpen">
-          <div><ReferencePicker /></div>
+          <div><ReferencePicker @expand="refsOpen = true" /></div>
         </div>
         <div class="prompt-assist">
           <button type="button" class="assist-action" :disabled="app.improving" @click="app.improvePrompt()">
@@ -189,10 +189,6 @@ export default {
   methods: {
     fmt, plural, tok, qualityLabel, resolutionLabel,
     onEnter(e) { if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.app.start() } },
-    onPaste(e) {
-      const f = [...(e.clipboardData?.files || [])].filter((x) => x.type.startsWith('image/'))
-      if (f.length && this.hasRef && this.app.referenceLimit) { e.preventDefault(); this.refsOpen = true; this.app.addReferences(f) }
-    },
     tool(t) {
       tg.haptic('light')
       this.app.openSheet('tool', { tool: t.id })

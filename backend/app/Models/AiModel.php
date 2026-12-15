@@ -269,6 +269,10 @@ class AiModel extends Model
 
     public function videoSeconds(): array
     {
+        if ($seconds = $this->option('video_seconds')) {
+            return $seconds;
+        }
+
         $supported = match ($this->option('family')) {
             'seedance' => range(4, 15),
             'kling' => range(3, 15),

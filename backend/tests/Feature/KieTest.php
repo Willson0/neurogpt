@@ -73,6 +73,24 @@ class KieTest extends TestCase
         Http::assertSent(fn ($r) => str_contains($r->url(), '/sendVideo'));
     }
 
+    public function test_required_references_and_custom_duration_reach_provider(): void
+    {
+        $this->fakeKie(['state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.test/out.mp4']])]);
+        $this->user(1, 1000);
+        $model = AiModel::where('slug', 'seedance-mini')->firstOrFail();
+        $model->update(['options' => ['video_seconds' => [17], 'reference_min' => 1,
+            'video_reference_min' => 1, 'video_reference_limit' => 1] + $model->options]);
+        $params = ['kind' => 'video', 'model' => $model->slug, 'prompt' => 'Animate'];
+        $photo = ['references' => [UploadedFile::fake()->image('photo.jpg', 96, 96)]];
+        $video = ['video_references' => [UploadedFile::fake()->create('ref.mp4', 100, 'video/mp4')]];
+        foreach ([[], $photo, $video, $photo + $video + ['duration' => 5]] as $extra) {
+            $this->as(1)->post('/api/generations', $params + $extra)->assertUnprocessable();
+        }
+        $this->assertSame(1000, User::findOrFail(1)->balance);
+        $this->as(1)->post('/api/generations', $params + $photo + $video)->assertCreated();
+        $this->assertSame(17, $this->sent[0]['input']['duration']);
+    }
+
     public function test_single_video_reference_is_opt_in_and_sent_with_optional_photo(): void
     {
         $this->fakeKie(['state' => 'success', 'resultJson' => json_encode(['resultUrls' => ['https://cdn.kie.test/out.mp4']])]);

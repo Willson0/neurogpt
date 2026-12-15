@@ -103,6 +103,18 @@ class CatalogController extends Controller
         if (array_key_exists('options', $data)) {
             $data['options'] = $this->options($data['options']);
             $kind = $model?->kind ?? $data['kind'];
+            $candidate = new AiModel([
+                'kind' => $kind, 'driver' => $data['driver'] ?? $model?->driver,
+                'provider_model' => $data['provider_model'] ?? $model?->provider_model,
+                'options' => $data['options'],
+            ]);
+            if ($candidate->option('reference_min', 0) > $candidate->referenceLimit()
+                || $candidate->option('video_reference_min', 0) > $candidate->videoReferenceLimit()) {
+                throw ValidationException::withMessages(['options' => 'Минимум вложений не может превышать максимум']);
+            }
+            if ($kind !== 'video' && isset($data['options']['video_seconds'])) {
+                throw ValidationException::withMessages(['options' => 'Длительность доступна только для видео']);
+            }
             if ($kind !== 'video' && (($data['options']['video_reference_limit'] ?? 0) > 0 || ! empty($data['options']['video_reference']))) {
                 throw ValidationException::withMessages(['options.video_reference_limit' => 'Видео можно прикреплять только к видеомодели']);
             }
@@ -122,6 +134,10 @@ class CatalogController extends Controller
     private function options(?array $raw): ?array
     {
         validator($raw ?? [], [
+            'video_seconds' => ['sometimes', 'required', 'array', 'list', 'max:120'],
+            'video_seconds.*' => ['required', 'integer', 'between:1,120', 'distinct'],
+            'reference_min' => ['sometimes', 'required', 'integer', 'min:0'],
+            'video_reference_min' => ['sometimes', 'required', 'integer', 'min:0'],
             'reference_limit' => ['sometimes', 'required', 'integer', 'min:0'],
             'video_reference_limit' => ['sometimes', 'required', 'integer', 'min:0'],
         ])->validate();
@@ -140,7 +156,10 @@ class CatalogController extends Controller
                 }
                 ksort($list);
                 $out[$key] = $list;
-            } elseif (in_array($key, ['reference_limit', 'video_reference_limit'], true)) {
+            } elseif ($key === 'video_seconds') {
+                $out[$key] = array_map('intval', $value);
+                sort($out[$key]);
+            } elseif (in_array($key, ['reference_min', 'video_reference_min', 'reference_limit', 'video_reference_limit'], true)) {
                 $out[$key] = (int) $value;
             } elseif ($key === 'video_reference') {
                 validator(['video_reference' => $value], ['video_reference' => 'boolean'])->validate();
@@ -176,6 +195,7 @@ class CatalogController extends Controller
             'id' => $m->id, 'kind' => $m->kind, 'slug' => $m->slug, 'name' => $m->name, 'hint' => $m->hint, 'price' => $m->price,
             'badge' => $m->badge, 'is_fast' => $m->is_fast, 'min_plan' => $m->min_plan, 'is_sub' => $m->min_plan !== 'free', 'driver' => $m->driver,
             'reference_limit' => $m->referenceLimit(), 'video_reference_limit' => $m->videoReferenceLimit(),
+            'video_seconds' => $m->kind === 'video' ? $m->videoSeconds() : null,
             'image_prices' => $m->kind === 'image' ? $m->imageRates(true) : null,
             'quality_rates' => $m->qualityRates(), 'provider_model' => $m->provider_model, 'options' => $m->options ?: (object) [], 'sort' => $m->sort,
             'is_active' => $m->is_active, 'edited' => $m->edited_at !== null,

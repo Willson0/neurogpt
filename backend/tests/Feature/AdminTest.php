@@ -36,6 +36,28 @@ class AdminTest extends TestCase
         return $this->as(self::ADMIN);
     }
 
+    public function test_custom_seconds_and_minimum_references(): void
+    {
+        $this->user(self::ADMIN);
+        $model = AiModel::where('slug', 'kling')->firstOrFail();
+        $url = "/api/admin/models/{$model->id}";
+        $options = ['video_seconds' => [18, 7], 'reference_min' => 1, 'reference_limit' => 2,
+            'video_reference_min' => 1, 'video_reference_limit' => 1] + $model->options;
+        foreach ([['video_seconds' => []], ['video_seconds' => [0]], ['video_seconds' => [121]],
+            ['video_seconds' => [4, 4]], ['video_seconds' => [4.5]], ['reference_min' => 3],
+            ['video_reference_min' => 2], ['reference_min' => -1]] as $invalid) {
+            $this->admin()->patchJson($url, ['options' => $invalid + $options])->assertUnprocessable();
+        }
+        $prices = $model->qualityRates();
+        $this->admin()->patchJson($url, ['options' => $options])->assertOk()->assertJsonPath('data.video_seconds', [7, 18]);
+        $this->assertEquals($prices, $model->refresh()->qualityRates());
+        $video = collect($this->admin()->getJson('/api/bootstrap')->assertOk()->json('models.video'))->firstWhere('id', 'kling');
+        $this->assertSame([7, 18], array_column($video['durations'], 'seconds'));
+        $this->assertSame(7, $video['default_seconds']);
+        $this->assertSame(1, $video['reference_min']);
+        $this->assertSame(1, $video['video_reference_min']);
+    }
+
     public function test_every_admin_route_is_closed_to_other_users(): void
     {
         $this->user(1);

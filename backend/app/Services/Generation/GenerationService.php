@@ -63,6 +63,12 @@ class GenerationService
         }
         $references = $data['references'] ?? [];
         $photos = count($references) + (int) ($file || ! empty($data['source_generation_id']));
+        if ($photos < $model->option('reference_min', 0)) {
+            throw ValidationException::withMessages(['references' => 'Добавьте минимум '.$model->option('reference_min').' фото']);
+        }
+        if (count($videos) < $model->option('video_reference_min', 0)) {
+            throw ValidationException::withMessages(['video_reference' => 'Добавьте минимум '.$model->option('video_reference_min').' видео']);
+        }
         if ($photos > $model->referenceLimit()) {
             throw ValidationException::withMessages(['references' => $model->referenceLimit()
                 ? 'Эта модель принимает до '.$model->referenceLimit().' фото' : 'Модель не принимает фото']);

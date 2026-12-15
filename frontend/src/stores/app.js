@@ -116,6 +116,13 @@ export const useApp = defineStore('app', {
     referenceLimit() { return this.model.reference_limit ?? 1 },
     videoLimit() { return this.mode === 'video' ? (this.model.video_reference_limit ?? Number(!!this.model.video_reference)) : 0 },
     visibleVideos() { return this.mode === 'video' ? this.videoReferences : [] },
+    missingRefs() {
+      if (!['image', 'video'].includes(this.mode)) return ''
+      const missing = []
+      if (this.refFiles.length < this.model.reference_min) missing.push(this.model.reference_min + ' фото')
+      if (this.visibleVideos.length < this.model.video_reference_min) missing.push(this.model.video_reference_min + ' видео')
+      return missing.length ? 'Нужно минимум ' + missing.join(' и ') : ''
+    },
     overLimit() { return this.refFiles.length > this.referenceLimit || this.visibleVideos.length > this.videoLimit },
     songsOff: (s) => !s.features.songs,
     payMethods() { return ['card', 'stars'].filter((m) => this.payments[m]) },
@@ -378,6 +385,7 @@ export const useApp = defineStore('app', {
     async start(extra = {}) {
       const photoset = extra.photoset || null
       if (!photoset && (this.improving || (['image', 'video'].includes(this.mode) && !this.prompt.trim()))) return
+      if (!photoset && this.missingRefs) return this.toast(this.missingRefs)
       if (!photoset && ['image', 'video'].includes(this.mode) && this.overLimit) {
         return this.toast('Уберите лишние вложения для выбранной модели')
       }

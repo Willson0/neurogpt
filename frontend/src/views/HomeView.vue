@@ -47,6 +47,7 @@
             <svg class="ic-s" aria-hidden="true"><use href="#i-timer" /></svg><span>{{ app.durationOpt ? app.durationOpt.seconds : app.duration }} с</span>
           </button>
         </div>
+        <small v-if="app.missingRefs" role="status">{{ app.missingRefs }}</small>
         <div id="reference-picker" class="ref-fold" :class="{ expanded: refsOpen }" :inert="!refsOpen" :aria-hidden="!refsOpen">
           <div><ReferencePicker /></div>
         </div>
@@ -62,7 +63,7 @@
         </div>
       </div>
 
-      <button type="button" class="generate" :disabled="!app.prompt.trim() || app.improving || app.busy || app.overLimit" @click="app.start()">
+      <button type="button" class="generate" :disabled="!app.prompt.trim() || app.improving || app.busy || app.overLimit || !!app.missingRefs" @click="app.start()">
         <svg class="ic" aria-hidden="true"><use href="#i-spark" /></svg>
         <strong>Сгенерировать</strong>
         <span class="generate-price"><svg class="token" aria-hidden="true"><use href="#i-token" /></svg>{{ fmt(app.cost) }}</span>
@@ -182,6 +183,7 @@ export default {
     },
   },
   watch: {
+    'app.missingRefs': { immediate: true, handler(message) { if (message) this.refsOpen = true } },
     'app.overLimit'(over) { if (over) this.refsOpen = true },
   },
   methods: {

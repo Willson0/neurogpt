@@ -10,8 +10,8 @@
     </div>
     <div v-if="showActions" class="actions-wrap" style="display:grid;gap:var(--space-md)">
       <div class="actions">
-        <button type="button" class="act glass" style="--i:0" @click="download"><svg class="ic" aria-hidden="true"><use href="#i-down" /></svg>Скачать</button>
-        <button v-if="!isSong" type="button" class="act glass" style="--i:1" @click="story"><svg class="ic" aria-hidden="true"><use href="#i-story" /></svg>В сторис</button>
+        <button v-if="!isSong" type="button" class="act glass" style="--i:0" @click="app.goTab('home')"><svg class="ic" aria-hidden="true"><use href="#i-home" /></svg>В меню</button>
+        <button type="button" class="act glass" style="--i:1" @click="download"><svg class="ic" aria-hidden="true"><use href="#i-down" /></svg>Скачать</button>
         <button type="button" class="act glass" style="--i:2" :aria-pressed="String(!!current.is_favorite)" @click="fav"><svg class="ic" aria-hidden="true"><use href="#i-heart" /></svg>Избранное</button>
         <button type="button" class="act glass" style="--i:3" @click="app.openSheet('resmore', { source: current.id })"><svg class="ic" aria-hidden="true"><use href="#i-dots" /></svg>Ещё</button>
       </div>
@@ -85,11 +85,6 @@ export default {
       if (!url) return
       tg.download(url, this.resultFilename(this.current))
       this.app.toast('Сохраняем на устройство')
-    },
-    story() {
-      tg.haptic('light')
-      const url = this.current.result_url
-      if (!tg.shareStory(url)) this.app.toast('Историю можно выложить из чата с ботом')
     },
     fav(e) {
       tg.haptic('light')

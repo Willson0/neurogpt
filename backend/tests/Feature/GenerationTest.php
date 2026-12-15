@@ -35,6 +35,20 @@ class GenerationTest extends TestCase
         Http::assertSent(fn ($r) => str_contains($r->url(), '/sendDocument') || str_contains($r->url(), '/sendPhoto'));
     }
 
+    public function test_image_minimum_accepts_only_enough_photos(): void
+    {
+        $this->user(1, 50);
+        $model = AiModel::where('slug', 'quick')->firstOrFail();
+        $model->update(['options' => ['reference_min' => 2, 'reference_limit' => 2] + ($model->options ?? [])]);
+        $params = ['kind' => 'image', 'model' => 'quick', 'prompt' => 'Sky'];
+        $photo = UploadedFile::fake()->image('first.jpg', 96, 96);
+        $this->as(1)->post('/api/generations', $params + ['file' => $photo])->assertUnprocessable();
+        $this->assertSame(50, User::findOrFail(1)->balance);
+        $this->as(1)->post('/api/generations', $params + [
+            'references' => [$photo, UploadedFile::fake()->image('second.jpg', 96, 96)],
+        ])->assertCreated();
+    }
+
     public function test_validation_and_limits(): void
     {
         $this->user(1, 10);

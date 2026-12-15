@@ -6,7 +6,7 @@
           <svg class="ic" aria-hidden="true"><use :href="'#i-' + t.icon" /></svg>{{ t.label }}
         </button>
       </LensBar>
-      <button ref="cta" type="button" :class="['cta', ctaOpen ? 'open' : '']" :aria-label="ctaAria" :disabled="composing && app.current === 'home' && app.improving" @click="onCta">
+      <button ref="cta" type="button" :class="['cta', ctaOpen ? 'open' : '']" :aria-label="ctaAria" :disabled="composing && app.current === 'home' && (app.improving || (hasPrompt && (app.overLimit || !!app.missingRefs)))" @click="onCta">
         <span class="fab"><svg aria-hidden="true"><use href="#i-spark" /></svg></span>
         <span :class="['lbl', ctaOpen && short ? 'short' : '']">
           <template v-if="ctaOpen && (songReady || composing && app.current === 'home' && hasPrompt)">

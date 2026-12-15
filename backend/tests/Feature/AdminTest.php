@@ -200,6 +200,17 @@ class AdminTest extends TestCase
         $this->as(5)->postJson('/api/generations', ['kind' => 'image', 'prompt' => 'кот', 'model' => 'detail'])->assertCreated()->assertJsonPath('user.balance', 23);
     }
 
+    public function test_video_trim_hint_can_be_hidden_independently(): void
+    {
+        $this->as(7)->getJson('/api/bootstrap')->assertJsonPath('features.video_trim_hint', true);
+        $this->admin()->putJson('/api/admin/settings', ['values' => ['features' => ['video_trim_hint' => false]]])
+            ->assertOk()->assertJsonPath('data.features.video_trim_hint', false);
+        $this->admin()->putJson('/api/admin/settings', ['values' => ['features' => ['songs' => true]]])->assertOk();
+        $this->as(7)->getJson('/api/bootstrap')->assertJsonPath('features.video_trim_hint', false);
+        $this->admin()->putJson('/api/admin/settings', ['values' => ['features' => ['video_trim_hint' => true]]])->assertOk();
+        $this->as(7)->getJson('/api/bootstrap')->assertJsonPath('features.video_trim_hint', true);
+    }
+
     public function test_photo_settings_visibility_is_independent_of_song_settings(): void
     {
         $this->as(7)->getJson('/api/bootstrap')->assertJsonPath('features.photo_settings', true);

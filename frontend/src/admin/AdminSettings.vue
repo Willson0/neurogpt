@@ -20,6 +20,7 @@
         <h3>Приложение</h3>
         <div class="adm-grid wide">
           <label class="adm-check"><input v-model="v.features.photo_settings" type="checkbox">Показывать «Настройки» в фотогенерации</label>
+          <label class="adm-check"><input v-model="v.features.video_trim_hint" type="checkbox">Показывать подсказку об обрезке видео</label>
           <label class="adm-check"><input v-model="v.features.songs" type="checkbox">Вкладка «Песня» включена</label>
           <label class="adm-check"><input v-model="v['providers.kie.translate']" type="checkbox">Переводить промпты видео на английский</label>
           <label class="adm-f">Ссылка на поддержку<input v-model.trim="v['telegram.support_url']" type="url" placeholder="https://t.me/your_support" maxlength="255"></label>

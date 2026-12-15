@@ -102,7 +102,7 @@ class SettingsController extends Controller
                 'v.min_length' => ['required', 'integer', 'between:1,2000'],
                 'v.notification' => ['required', 'string', 'max:1000'],
             ],
-            'features' => ['v' => ['required', 'array:songs,photo_settings'], 'v.songs' => ['boolean'], 'v.photo_settings' => ['boolean']],
+            'features' => ['v' => ['required', 'array:songs,photo_settings,video_trim_hint'], 'v.songs' => ['boolean'], 'v.photo_settings' => ['boolean'], 'v.video_trim_hint' => ['boolean']],
             'stars' => [
                 'v' => ['required', 'array:enabled,rub_per_star'],
                 'v.enabled' => ['boolean'],
@@ -128,7 +128,11 @@ class SettingsController extends Controller
         return match ($key) {
             'bonus' => array_map('intval', $value),
             'limits' => array_replace(Settings::get('limits'), array_map('intval', $value)),
-            'features' => ['songs' => (bool) ($value['songs'] ?? config('neurogpt.features.songs')), 'photo_settings' => (bool) ($value['photo_settings'] ?? config('neurogpt.features.photo_settings', true))],
+            'features' => [
+                'songs' => (bool) ($value['songs'] ?? config('neurogpt.features.songs')),
+                'photo_settings' => (bool) ($value['photo_settings'] ?? config('neurogpt.features.photo_settings', true)),
+                'video_trim_hint' => (bool) ($value['video_trim_hint'] ?? config('neurogpt.features.video_trim_hint', true)),
+            ],
             'stars' => array_filter([
                 'enabled' => isset($value['enabled']) ? (bool) $value['enabled'] : null,
                 'rub_per_star' => isset($value['rub_per_star']) ? (float) $value['rub_per_star'] : null,

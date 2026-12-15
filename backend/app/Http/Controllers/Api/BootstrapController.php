@@ -75,7 +75,11 @@ class BootstrapController extends Controller
             'prompt_improvement' => $improvement->quote($user),
             'feedback' => $feedback->status($user),
             'theme' => config('neurogpt.theme'),
-            'features' => ['songs' => $songs, 'photo_settings' => (bool) config('neurogpt.features.photo_settings', true)],
+            'features' => [
+                'songs' => $songs,
+                'photo_settings' => (bool) config('neurogpt.features.photo_settings', true),
+                'video_trim_hint' => (bool) config('neurogpt.features.video_trim_hint', true),
+            ],
             'music_prices' => $songs ? config('neurogpt.music.prices') : [],
             'payments' => $methods,
             'limits' => ['upload_mb' => (int) floor(config('neurogpt.upload_max_kb') / 1024)],

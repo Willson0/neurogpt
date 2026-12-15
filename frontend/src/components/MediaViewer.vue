@@ -13,7 +13,7 @@
         <p v-if="failed" class="media-viewer-status" role="alert">Не удалось открыть {{ media.video ? 'видео' : 'изображение' }}</p>
         <template v-else>
           <p v-if="!loaded" class="media-viewer-status" role="status">Загружаем {{ media.video ? 'видео' : 'изображение' }}…</p>
-          <video v-if="media.video" v-show="loaded" class="media-viewer-video" :src="media.src" controls playsinline preload="metadata"
+          <VideoPlayer v-if="media.video" v-show="loaded" class="media-viewer-video" :src="media.src"
                  @loadedmetadata="loaded = true" @error="failed = true" />
           <img v-else v-show="loaded" class="media-viewer-image" :src="media.src" :alt="media.title" :style="imageSize" draggable="false"
                @load="measureImage" @error="failed = true" @click="zoomFromImage">
@@ -39,9 +39,11 @@
 </template>
 
 <script>
+import VideoPlayer from '../components/VideoPlayer.vue'
 import { tg } from '../services/telegram'
 
 export default {
+  components: { VideoPlayer },
   name: 'MediaViewer',
   props: { media: { type: Object, required: true } },
   emits: ['close'],

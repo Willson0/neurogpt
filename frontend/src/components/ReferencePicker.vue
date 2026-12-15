@@ -28,11 +28,11 @@
     <div v-if="app.videoLimit || app.visibleVideos.length" class="video-ref">
       <div class="heading"><b>Видео <span v-if="app.videoLimit">{{ app.visibleVideos.length }}/{{ app.videoLimit }}</span></b><small>MP4 · до 10 МБ каждое</small></div>
       <small v-if="app.visibleVideos.length > app.videoLimit" role="status">{{ app.videoLimit ? 'Оставьте до ' + app.videoLimit + ' видео.' : 'Модель не принимает видео. Уберите его или смените модель.' }}</small>
-      <small v-else-if="app.durationOpt && videoUrls.length" class="trim-note" role="status">
+      <small v-else-if="app.features.video_trim_hint !== false && app.durationOpt && videoUrls.length" class="trim-note" role="status">
         Для генерации возьмём первые <strong>{{ app.durationOpt.seconds }} с</strong> каждого видео. Короткие ролики используем целиком.
       </small>
       <div v-for="(url, index) in videoUrls" :key="url" class="clip">
-        <video :src="url" controls playsinline preload="metadata" />
+        <VideoPlayer :src="url" class="clip-player" />
         <div class="video-actions">
           <button type="button" v-if="app.videoLimit" class="pill-btn" @click="chooseVideo(index)">Заменить</button>
           <button type="button" class="pill-btn" :aria-label="'Убрать видео ' + (index + 1)" @click="app.videoReferences.splice(index, 1)">Убрать</button>
@@ -49,6 +49,7 @@
   </section>
 </template>
 <script setup>
+import VideoPlayer from './VideoPlayer.vue'
 import { computed, nextTick, ref, watch, onBeforeUnmount } from 'vue'
 import { useApp } from '../stores/app'
 import { tg } from '../services/telegram'
@@ -165,7 +166,7 @@ function pick(e) {
 .video-add small { display:block; font-weight:400; }
 .video-add > svg { color:var(--color-accent); }
 .video-add:hover { border-color:var(--color-accent); }
-.video-ref video { display:block; width:100%; max-height:172px; margin-bottom:8px; background:black; border-radius:12px; }
+.clip-player { width:100%; max-width:100%; min-width:0; aspect-ratio:16/9; min-height:160px; margin-bottom:8px; border-radius:18px; }
 .video-actions { display:flex; flex-wrap:wrap; gap:6px; }
 .video-actions button { min-height:40px; justify-content:center; flex:1; }
 .picker { padding:12px; margin-top:4px; background:var(--color-surface-2); border:1px solid var(--color-rule); border-radius:17px; }

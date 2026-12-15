@@ -1,5 +1,5 @@
 <template>
-  <video v-if="videoExample" :src="ps.cover_url" class="pset-img" playsinline controls preload="metadata" />
+  <VideoPlayer v-if="videoExample" :src="ps.cover_url" class="pset-img" />
   <img v-else-if="ps?.cover_url" :src="ps.cover_url" class="pset-img" alt="">
   <h3 id="sheetTitle">{{ ps ? ps.name : '' }}</h3>
   <p v-if="model" class="pset-cost">{{ price === 0 ? 'Бесплатно' : `Списание ${tok(price)}` }}</p>
@@ -22,10 +22,12 @@
 </template>
 
 <script>
+import VideoPlayer from '../components/VideoPlayer.vue'
 import { useApp } from '../stores/app'
 import { tok } from '../services/format'
 
 export default {
+  components: { VideoPlayer },
   name: 'PhotosetUploadSheet',
   props: { id: { type: Number, required: true }, draft: { type: Object, default: null } },
   data() { return { file: null, extra: '', selection: '', duration: null, format: null, ...this.draft } },

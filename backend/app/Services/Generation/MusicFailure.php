@@ -7,6 +7,7 @@ use App\Exceptions\ProviderUnavailable;
 use App\Services\Admin\ProviderJournal;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
 use RuntimeException;
 use Throwable;
 
@@ -17,6 +18,57 @@ class MusicFailure extends RuntimeException
     public function __construct(public readonly string $reason, string $message)
     {
         parent::__construct($message);
+    }
+
+    // Inspect diagnostics only. A task may echo the user's title, prompt or lyrics.
+    private static function diagnostics(array $body, int $depth = 0): string
+    {
+        $parts = [];
+        foreach ($body as $key => $value) {
+            $field = strtolower(str_replace('_', '', (string) $key));
+            if ($field === 'resultjson' && is_string($value)) {
+                $value = json_decode($value, true);
+            }
+            if (is_array($value) && $depth < 6 && (is_int($key) || in_array($field, [
+                'data', 'resultjson', 'resultobject', 'result', 'response', 'error', 'errors', 'detail', 'details', 'cause',
+            ], true))) {
+                $parts[] = self::diagnostics($value, $depth + 1);
+            } elseif (is_string($value) && in_array($field, [
+                'msg', 'message', 'messageen', 'messageru', 'detail', 'reason', 'error', 'errorcode',
+                'errormsg', 'errormessage', 'failcode', 'failmsg', 'failmessage', 'failreason', 'errortype', 'errorreason', 'code', 'type', 'status',
+            ], true)) {
+                $parts[] = $value;
+            }
+        }
+
+        return implode(' ', $parts);
+    }
+
+    public static function kieCopyright(Response $response, string $stage): bool
+    {
+        if ($stage === 'download' && $response->successful()) {
+            return false;
+        }
+        $body = $response->json();
+        if (! is_array($body)) {
+            return $response->failed() && ProviderJournal::isCopyright(substr($response->body(), 0, 4096));
+        }
+        $message = self::diagnostics($body);
+        if (ProviderJournal::isCopyright($message)) {
+            return true;
+        }
+
+        // Suno task code 413 denotes a match. HTTP/upload 413 is a transport limit.
+        if (! in_array($stage, ['submit', 'poll'], true) || preg_match('/too large|too big|payload size|file size|exceeds?.{0,20}(?:MB|bytes)|слишком больш/iu', $message)) {
+            return false;
+        }
+        $data = $body['data'] ?? [];
+        if ($response->status() === 413 && preg_match('/content[ _-]+conflict/i', $message)) {
+            return true;
+        }
+
+        return (int) ($data['failCode'] ?? 0) === 413 || (int) ($data['errorCode'] ?? 0) === 413
+            || ($response->status() !== 413 && (int) ($body['code'] ?? 0) === 413);
     }
 
     public static function reason(Throwable $error): string
@@ -32,6 +84,9 @@ class MusicFailure extends RuntimeException
         }
         if ($error instanceof RequestException) {
             $response = $error->response;
+            if (self::kieCopyright($response, 'download')) {
+                return 'copyright';
+            }
             $message = $response->json('error.message') ?? $response->json('detail.message_en')
                 ?? $response->json('detail.message_ru') ?? $response->json('message') ?? $response->json('detail') ?? '';
             $code = $response->json('error.code') ?? $response->json('error.type') ?? $response->json('detail.error') ?? '';
@@ -46,8 +101,8 @@ class MusicFailure extends RuntimeException
     public static function providerReason(?int $code, string $message): string
     {
         return match (true) {
-            $code === 402, (bool) preg_match('/insufficient[ _-]*(?:credits?|tokens?|funds?|balance|(?:user[ _-]*)?quota)|no credits|not enough (?:credits|tokens)|credit_balance_exhausted|out of credits|billing.hard.limit|spend_limit_exceeded|pre_consume_token_quota_failed|недостаточно (?:средств|токенов|кредитов)|не хватает (?:средств|токенов|кредитов)/iu', $message) => 'credits',
             ProviderJournal::isCopyright($message) => 'copyright',
+            $code === 402, (bool) preg_match('/insufficient[ _-]*(?:credits?|tokens?|funds?|balance|(?:user[ _-]*)?quota)|no credits|not enough (?:credits|tokens)|credit_balance_exhausted|out of credits|billing.hard.limit|spend_limit_exceeded|pre_consume_token_quota_failed|недостаточно (?:средств|токенов|кредитов)|не хватает (?:средств|токенов|кредитов)/iu', $message) => 'credits',
             (bool) preg_match('/content[ _-]*policy|safety|moderat|sensitive|nsfw|prohibited|flagged|artist name/i', $message) => 'content_filtered',
             (bool) preg_match('/verif(?:y|ication).*(?:phrase|audio)|(?:phrase|voice|speaker).*(?:match|mismatch)|no (?:human )?(?:voice|vocals?) detected/i', $message) => 'voice_verification',
             (bool) preg_match('/(?:audio|recording|vocal|file).{0,40}(?:too (?:short|long)|duration|seconds|minutes)|(?:duration|length).{0,30}(?:audio|vocal|recording)/i', $message) => 'audio_duration',

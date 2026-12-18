@@ -371,6 +371,62 @@ class MusicTest extends TestCase
         }
     }
 
+    public function test_suno_copyright_signals_survive_submission_and_polling_without_masking_size_errors(): void
+    {
+        $user = $this->user(101, 1000);
+        $task = ['code' => 200, 'data' => ['taskId' => 'song-task']];
+        Http::fake([
+            'api.kie.ai/api/v1/jobs/createTask' => Http::sequence()
+                ->push(['code' => 422, 'msg' => 'Validation failed', 'error' => ['code' => 'COPYRIGHT_VIOLATION']])
+                ->push(['code' => 413, 'msg' => 'Content conflict'])
+                ->push('Payload Too Large', 413)
+                ->push($task)->push($task)->push($task)->push($task)->push($task),
+            'api.kie.ai/api/v1/jobs/recordInfo*' => Http::sequence()
+                ->push(['code' => 200, 'data' => ['state' => 'fail', 'failCode' => '413']])
+                ->push(['code' => 200, 'data' => ['state' => 'failed', 'failCode' => 408, 'failMsg' => 'Failed',
+                    'errorMessage' => 'Audio is too similar to an existing recording']])
+                ->push(['code' => 200, 'data' => ['state' => 'fail', 'errorCode' => 413, 'errorMessage' => 'File size exceeds 20 MB']])
+                ->push(['code' => 200, 'data' => ['state' => 'fail', 'failCode' => 501,
+                    'resultJson' => json_encode(['error' => ['message' => 'Uploaded audio matches existing work of art']])]])
+                ->push(['code' => 400, 'data' => ['errorMessage' => 'Нарушение авторских прав']]),
+        ]);
+        foreach (['copyright', 'copyright', 'size', 'copyright', 'copyright', 'size', 'copyright', 'copyright'] as $i => $reason) {
+            $id = $this->as(101)->postJson('/api/music', [
+                'operation' => 'generate', 'prompt' => 'Test',
+                'model' => ['suno-v6', 'suno-v6-mini', 'suno-v6-wild'][$i % 3],
+            ])->assertCreated()->json('data.0.id');
+            $this->as(101)->getJson('/api/generations/'.$id)->assertJsonPath('data.error', $reason);
+            $this->assertDatabaseHas('wa_provider_events', [
+                'generation_id' => $id, 'operation' => $i < 3 ? 'submit' : 'poll', 'reason' => $reason,
+            ]);
+            $this->assertSame(1000, $user->refresh()->balance);
+        }
+    }
+
+    public function test_mashup_distinguishes_upload_size_from_a_suno_match(): void
+    {
+        $user = $this->user(101, 500);
+        $uploaded = ['code' => 200, 'data' => ['downloadUrl' => 'https://example.test/take.wav']];
+        Http::fake([
+            'kieai.redpandaai.co/api/file-stream-upload' => Http::sequence()
+                ->push(['code' => 413, 'msg' => 'Payload too large'], 413)
+                ->push(['code' => 413, 'error' => ['message' => 'Copyrighted track']], 413)
+                ->push($uploaded)->push($uploaded),
+            'api.kie.ai/api/v1/jobs/createTask' => Http::response(['code' => 200, 'data' => ['taskId' => 'mix']]),
+            'api.kie.ai/api/v1/jobs/recordInfo*' => Http::response(['code' => 200, 'data' => [
+                'state' => 'fail', 'errorCode' => '413', 'failMsg' => 'Conflict',
+            ]]),
+        ]);
+        $wav = fn () => UploadedFile::fake()->createWithContent('take.wav', $this->audio());
+        foreach (['size', 'copyright', 'copyright'] as $reason) {
+            $id = $this->as(101)->post('/api/music', [
+                'operation' => 'mashup', 'title' => 'Copyright', 'style' => 'Pop', 'mashup_files' => [$wav(), $wav()],
+            ])->assertCreated()->json('data.0.id');
+            $this->as(101)->getJson('/api/generations/'.$id)->assertJsonPath('data.error', $reason);
+            $this->assertSame(500, $user->refresh()->balance);
+        }
+    }
+
     public function test_music_api_distinguishes_provider_errors_for_all_suno_models(): void
     {
         $user = $this->user(101, 100);

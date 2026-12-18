@@ -94,11 +94,16 @@ class ProviderJournal
         $state = $body['data']['state'] ?? $body['status'] ?? null;
         $failedTask = in_array($state, ['fail', 'failed', 'canceled'], true);
         $apiCode = $provider === 'kie'
-            ? ($failedTask ? ($body['data']['failCode'] ?? $body['code'] ?? null) : ($body['code'] ?? null))
+            ? ($failedTask ? ($body['data']['failCode'] ?? $body['data']['errorCode'] ?? $body['code'] ?? null) : ($body['code'] ?? null))
             : ($body['error']['code'] ?? $body['error']['type'] ?? null);
         $message = $body['data']['failMsg'] ?? $body['error']['message'] ?? $body['msg'] ?? $body['detail'] ?? $body['error'] ?? '';
         $failed = $status >= 400 || $failedTask || ! empty($body['error'])
             || ($provider === 'kie' && is_numeric($apiCode) && (int) $apiCode !== 200);
+        $copyright = $provider === 'kie' && isset($generation->params['music'])
+            && MusicFailure::kieCopyright($response, $operation);
+        $failed = $failed || $copyright;
+        $reasonCode = $status >= 400 ? $status : (is_numeric($apiCode) ? (int) $apiCode : null);
+        $reason = $failed ? self::reason($reasonCode, is_string($message) ? $message : '') : null;
         if ($operation === 'poll' && ! $failed && ! in_array($state, ['success', 'succeeded'], true)) {
             return;
         }
@@ -116,7 +121,7 @@ class ProviderJournal
             'duration_ms' => $elapsed,
             'request_body' => $requestBody,
             'response_body' => $responseBody,
-            'reason' => $failed ? self::reason($status >= 400 ? $status : (is_numeric($apiCode) ? (int) $apiCode : null), is_string($message) ? $message : '') : null,
+            'reason' => $copyright ? 'copyright' : $reason,
         ]);
     }
 
@@ -225,7 +230,8 @@ class ProviderJournal
 
     public static function isCopyright(string $message): bool
     {
-        return (bool) preg_match('/copyright|copy.right|rights.holder|intellectual property|dmca|protected (song|audio|track)|matches (an? )?existing (work|song|track)|авторск/ui', $message);
+        $message = preg_replace('/[_-]+/', ' ', $message);
+        return (bool) preg_match('/copy\s*right|rights?\s*holder|intellectual property|dmca|protected (?:song|audio|track|lyrics|music)|(?:match(?:es|ing)?|too similar to|identical to|conflicts? with)\s+(?:an?\s+|the\s+)?(?:existing|published|released)\s+(?:work|song|track|audio|music|recording|lyrics)|авторск\w*\s+прав|правообладател|版权|著作权/iu', $message);
     }
 
     private static function reason(?int $code, string $message): string

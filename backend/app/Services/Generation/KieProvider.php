@@ -137,6 +137,9 @@ class KieProvider implements AsyncProvider, Provider
             $this->http(), fn ($http) => $http->post($this->url('/api/v1/jobs/createTask'), $payload), generation: $generation);
         $body = $res->json() ?? [];
         $code = (int) ($body['code'] ?? $res->status());
+        if (isset($generation->params['music']) && MusicFailure::kieCopyright($res, 'submit')) {
+            throw new MusicFailure('copyright', 'Suno copyright restriction');
+        }
         if ($code !== 200) {
             $this->refuse($code, (string) ($body['msg'] ?? 'createTask failed'), isset($generation->params['music']));
         }
@@ -161,9 +164,13 @@ class KieProvider implements AsyncProvider, Provider
         $body = $res->json() ?? [];
         $code = (int) ($body['code'] ?? $res->status());
 
+        if ($music && MusicFailure::kieCopyright($res, 'poll')) {
+            throw new MusicFailure('copyright', 'Suno copyright restriction');
+        }
+
         // Rate limit, maintenance or a hiccup on their side: the task itself is fine, ask again later.
         if ($code !== 200) {
-            if (in_array($code, $music ? [400, 401, 402, 403, 404, 422, 451] : [401, 404, 422], true)) {
+            if (in_array($code, $music ? [400, 401, 402, 403, 404, 413, 422, 451] : [401, 404, 422], true)) {
                 $this->refuse($code, (string) ($body['msg'] ?? 'recordInfo failed'), $music !== null);
             }
 
@@ -174,14 +181,9 @@ class KieProvider implements AsyncProvider, Provider
         $state = $data['state'] ?? '';
 
         $failedCode = (int) ($data['failCode'] ?? $data['errorCode'] ?? 501);
-        if ($state === 'fail' && (($music['operation'] ?? null) !== 'voice_retry' || $failedCode === 402)) {
-            $operation = $music['operation'] ?? null;
+        if (in_array($state, ['fail', 'failed'], true) && (($music['operation'] ?? null) !== 'voice_retry' || $failedCode === 402)) {
             // Suno uses these terminal codes differently from HTTP upload responses.
-            $reason = match (true) {
-                $music && $failedCode === 408 => 'rate_limit',
-                in_array($operation, ['cover_audio', 'extend_upload'], true) && $failedCode === 413 => 'copyright',
-                default => null,
-            };
+            $reason = $music && $failedCode === 408 ? 'rate_limit' : null;
             $this->refuse($failedCode, (string) ($data['failMsg'] ?? $data['errorMessage'] ?? 'Generation failed'), $music !== null, $reason);
         }
         $result = $data['resultJson'] ?? null;
@@ -352,6 +354,9 @@ class KieProvider implements AsyncProvider, Provider
             if (is_resource($stream)) {
                 fclose($stream);
             }
+        }
+        if ($music && MusicFailure::kieCopyright($response, 'upload_media')) {
+            throw new MusicFailure('copyright', 'Suno copyright restriction');
         }
         $url = $response->json('data.downloadUrl');
         if ((int) ($response->json('code') ?? $response->status()) !== 200 || ! is_string($url) || ! str_starts_with($url, 'https://')) {

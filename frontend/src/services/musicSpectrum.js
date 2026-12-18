@@ -5,6 +5,7 @@ let users = 0
 export function createSpectrum(beats) {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   let source, analyser, bins, frame, lastTime, edges, levels
+  let startedAt
   let bass = 0
   let active = false
 
@@ -47,6 +48,7 @@ export function createSpectrum(beats) {
       levels = new Float32Array(n)
     }
     analyser.getFloatFrequencyData(bins)
+    const blend = Math.min(1, (now - startedAt) / 360)
     const release = Math.exp(-elapsed / 115)
     let low = 0
     for (let i = 0; i < n; i++) {
@@ -57,7 +59,9 @@ export function createSpectrum(beats) {
       const level = Math.max(target, levels[i] * release)
       levels[i] = level
       if (i < n * .22) low = Math.max(low, level)
-      bars[i].style.transform = 'scaleY(' + (.12 + .88 * level).toFixed(3) + ')'
+      const rest = blend < 1 ? Number(bars[i].style.getPropertyValue('--rest')) : 0
+      const scale = rest + (.12 + .88 * level - rest) * blend
+      bars[i].style.transform = 'scaleY(' + scale.toFixed(3) + ')'
     }
     bass = Math.max(low ** 3, bass * release)
     beats.value.closest('.music-player').style.setProperty('--bass', bass.toFixed(3))
@@ -66,11 +70,13 @@ export function createSpectrum(beats) {
   function refresh() {
     cancelAnimationFrame(frame)
     if (active && analyser && !reduced.matches) {
+      startedAt = performance.now()
       lastTime = 0
       frame = requestAnimationFrame(draw)
     } else {
       levels = null
       bass = 0
+      if (!beats.value) return
       for (const bar of beats.value.children) bar.style.removeProperty('transform')
       beats.value.closest('.music-player').style.removeProperty('--bass')
     }

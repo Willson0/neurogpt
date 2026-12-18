@@ -1,5 +1,6 @@
 <template>
   <div ref="bottom" class="bottom">
+    <MiniPlayer />
     <div :class="['dockrow', isRoot ? '' : 'away']">
       <LensBar :active="app.tab" extra="dock" role="navigation" label="Разделы">
         <button v-for="t in tabs" :key="t.id" type="button" :aria-current="app.tab === t.id ? 'page' : null" @click="onTab(t.id)">
@@ -35,6 +36,7 @@
 
 <script>
 import { useApp } from '../stores/app'
+import MiniPlayer from './MiniPlayer.vue'
 import LensBar from './LensBar.vue'
 import { fmt } from '../services/format'
 import { tg } from '../services/telegram'
@@ -43,7 +45,7 @@ const ROOT = ['home', 'gallery', 'profile']
 
 export default {
   name: 'BottomBar',
-  components: { LensBar },
+  components: { LensBar, MiniPlayer },
   data: () => ({ tabs: [
     { id: 'home', icon: 'home', label: 'Главная' },
     { id: 'gallery', icon: 'image', label: 'Фотосеты' },

@@ -10,7 +10,7 @@
       <span class="music-track-chevron" aria-hidden="true"></span>
     </summary>
     <div class="music-track-detail">
-      <MusicPlayer v-if="loaded" ref="player" :key="track.url" :src="track.url" :duration="track.duration" :label="track.title || generation.prompt || version" />
+      <MusicPlayer v-if="loaded" :song="{ key: generation.id + '-' + index, generation, index, title: track.title || generation.music?.name || generation.prompt || 'Без названия', cover: cover?.result_url, version }" :key="track.url" :src="track.url" :duration="track.duration" :label="track.title || generation.prompt || version" />
       <div class="music-track-actions">
         <button type="button" class="pill-btn" :disabled="downloading" @click="download"><svg class="ic-s" aria-hidden="true"><use href="#i-down" /></svg>{{ downloading ? 'Готовим файл…' : 'Скачать' }}</button>
         <button type="button" class="pill-btn" :disabled="sending" @click="send">{{ sending ? 'Отправляем…' : 'В чат' }}</button>
@@ -48,7 +48,6 @@ const app = useApp()
 const sending = ref(false)
 const downloading = ref(false)
 const error = ref('')
-const player = ref(null)
 const duration = computed(() => {
   const seconds = Math.round(props.track.duration)
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
@@ -57,8 +56,7 @@ const version = computed(() => 'Вариант ' + (props.index + 1) + (props.ge
 
 const loaded = ref(false)
 function onToggle(event) {
-  if (event.currentTarget.open) loaded.value = true
-  else player.value?.pause()
+  loaded.value = event.currentTarget.open
 }
 function edit(operation) { emit('edit', { operation, generation: props.generation, track: props.track, index: props.index }) }
 

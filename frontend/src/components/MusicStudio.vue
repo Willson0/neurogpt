@@ -880,16 +880,19 @@ function useVoice(item) {
   app.toast('Голос выбран')
 }
 
-async function focusJob(id) {
-  if (!id) return
+async function focusJob(target) {
+  if (!target) return
+  const { id, index = 0 } = typeof target === 'object' ? target : { id: target }
+  trackQuery.value = ''
   selectTab('library')
+  if (target.generation) updateJobs([target.generation])
   try {
     if (!jobs.value.some(item => item.id === id)) updateJobs([(await api.generation(id)).data])
     await nextTick()
-    const track = document.getElementById('music-track-' + id + '-0')
+    const track = document.getElementById('music-track-' + id + '-' + index)
     if (track) {
       track.open = true
-      track.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      track.scrollIntoView({ block: 'center', behavior: 'smooth' })
     }
   } catch (e) {
     app.handleActionError(e)

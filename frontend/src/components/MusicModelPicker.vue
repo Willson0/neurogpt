@@ -40,7 +40,7 @@ const choices = computed(() => props.models.map((m, i) => app.isLocked(m) ? -1 :
 
 function show() {
   const box = trigger.value.getBoundingClientRect()
-  const bottom = document.querySelector('.dockrow')?.getBoundingClientRect().top || window.innerHeight
+  const bottom = document.querySelector('.mini-player, .dockrow')?.getBoundingClientRect().top || window.innerHeight
   const below = bottom - box.bottom - 16
   const availableAbove = box.top - 20
   above.value = below < 190 && availableAbove > below

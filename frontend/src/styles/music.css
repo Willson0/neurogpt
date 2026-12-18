@@ -19,8 +19,8 @@
 @media (prefers-reduced-motion:no-preference) {
   .record { rotate:var(--turn); transition:rotate .85s var(--ease-pop); }
   .record.spinning { animation:vinyl 5s linear infinite; }
-  .music-studio:has(audio:playing) .record { animation:vinyl 5s linear infinite; }
-  .audio-source .audio-input:has(audio) { animation:music-in .32s var(--ease-out); }
+  .music-studio:has(.music-player.playing) .record { animation:vinyl 5s linear infinite; }
+  .audio-source .audio-input:has(.music-player) { animation:music-in .32s var(--ease-out); }
   .music-studio .music-submit:not(:disabled) { animation:ready-song .7s var(--ease-out); }
   @keyframes ready-song { from { box-shadow:0 0 0 0 #ff4f0040; } to { box-shadow:0 0 0 9px #ff4f0000; } }
   .music-switch::before { transition:transform .4s var(--ease-pop); }

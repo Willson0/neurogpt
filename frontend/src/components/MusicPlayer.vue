@@ -1,8 +1,5 @@
 <template>
   <div class="music-player" :class="{ playing }" role="group" :aria-label="label">
-    <audio ref="audio" :src="src" preload="metadata" playsinline
-      @durationchange="sync" @timeupdate="sync" @play="start" @playing="playing = true"
-      @pause="playing = false; paused = true" @waiting="playing = false" @error="failed = true; playing = false; paused = true" />
     <button class="transport" type="button" :aria-label="failed ? 'Попробовать снова' : paused ? 'Воспроизвести' : 'Пауза'" @click="toggle">
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path v-if="paused" d="M6 4.8a1.6 1.6 0 0 1 2.4-1.4l12 7.2a1.6 1.6 0 0 1 0 2.8l-12 7.2A1.6 1.6 0 0 1 6 19.2Z"/>
@@ -11,14 +8,14 @@
     </button>
     <div class="timeline" :style="{ '--played': (length ? Math.min(1, time / length) * 100 : 0) + '%' }">
       <div ref="beats" class="beats" aria-hidden="true">
-        <i v-for="i in count" :key="i" :class="{ past: length && (i - .5) / count <= time / length }"></i>
+        <i v-for="i in count" :key="i" :style="{ '--rest': pattern[(i - 1) % pattern.length] }" :class="{ past: length && (i - .5) / count <= time / length }"></i>
       </div>
       <div class="clock"><span>{{ format(time) }}</span><span>{{ length ? format(length) : '–:––' }}</span></div>
       <input type="range" min="0" :max="length" step=".1" :disabled="!length" :value="time"
         aria-label="Позиция воспроизведения" :aria-valuetext="format(time) + ' из ' + format(length)"
         @input="seek($event.target.valueAsNumber)">
     </div>
-    <button class="sound" type="button" :aria-label="muted ? 'Включить звук' : 'Выключить звук'" @click="muted = audio.muted = !muted">
+    <button class="sound" type="button" :aria-label="muted ? 'Включить звук' : 'Выключить звук'" @click="toggleMute">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M11 4 5 9H2v6h3l6 5Z"/>
         <path v-if="muted" d="m16 9 6 6m0-6-6 6"/>
@@ -31,78 +28,28 @@
   </div>
 </template>
 
-<script>
-let activePlayer
-</script>
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { createSpectrum } from '../services/musicSpectrum'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { createPlayback, formatTime as format } from '../services/musicPlayback'
 
-const props = defineProps({ src:String, label:String, duration:[Number,String] })
-const audio = ref(null)
+const props = defineProps({ src:String, label:String, duration:[Number,String], song:Object })
+const pattern = [.72,.3,.48,.26,.88,.36,.52,.24,.68,.38,.55,.3,.8,.42,.6,.22]
 const beats = ref(null)
 const count = ref(44)
+const { time, length, paused, playing, failed, muted, volume, seek, toggle,
+  toggleMute, adjustVolume, attach } = createPlayback(props)
 let observer
 onMounted(() => {
   observer = new ResizeObserver(([entry]) => {
     count.value = Math.max(1, Math.round(entry.contentRect.width / 4.5))
   })
   observer.observe(beats.value)
+  attach(beats.value)
 })
-const time = ref(0)
-const length = ref(Number(props.duration) || 0)
-const paused = ref(true)
-const playing = ref(false)
-const spectrum = createSpectrum(beats)
-watch(playing, active => active ? spectrum.start() : spectrum.stop(), { flush: 'sync' })
-const failed = ref(false)
-const muted = ref(false)
-const volume = ref(1)
-function adjustVolume(event) {
-  const level = event.target.valueAsNumber
-  muted.value = audio.value.muted = level === 0
-  if (level) volume.value = audio.value.volume = level
-}
-
-function format(seconds) {
-  return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
-}
-function sync({ currentTarget: el }) {
-  if (Number.isFinite(el.duration)) length.value = el.duration
-  time.value = el.currentTime
-}
-function seek(seconds) {
-  audio.value.currentTime = seconds
-  time.value = seconds
-}
-function start() {
-  if (!audio.value) return
-  if (activePlayer && activePlayer !== audio.value) activePlayer.pause()
-  activePlayer = audio.value
-  paused.value = false
-}
-function pause() {
-  audio.value.pause()
-}
-async function toggle() {
-  if (failed.value) {
-    failed.value = false
-    audio.value.load()
-  } else if (!audio.value.paused) return pause()
-  try {
-    spectrum.connect(audio.value)
-    await audio.value.play()
-  } catch (error) {
-    if (error.name !== 'AbortError') failed.value = true
-  }
-}
 onBeforeUnmount(() => {
-  pause()
-  spectrum.dispose()
-  observer.disconnect()
-  if (activePlayer === audio.value) activePlayer = null
+  observer?.disconnect()
+  attach(null)
 })
-defineExpose({ pause })
 </script>
 
 <style scoped>
@@ -112,7 +59,7 @@ defineExpose({ pause })
   background:linear-gradient(110deg,#ff4f0014,transparent 58%),var(--color-surface);
   border:1px solid var(--music-line); border-radius:20px;
 }
-.music-player audio, .level { display:none; }
+.level { display:none; }
 @container (min-width:520px) {
   .music-player .level {
     display:block; grid-column:4; grid-row:1; width:92px; height:40px; margin:0 12px 0 0;
@@ -128,7 +75,7 @@ defineExpose({ pause })
 .music-player svg { width:21px; }
 .timeline { position:relative; min-width:0; }
 .beats { display:flex; gap:2px; height:28px; align-items:center; position:relative;  }
-.beats i { flex:1; height:100%; transform:scaleY(.12); border-radius:3px; background:var(--color-muted); opacity:.58; }
+.beats i { flex:1; height:100%; transform:scaleY(var(--rest)); border-radius:3px; background:var(--color-muted); opacity:.75; }
 .beats i.past { background:var(--music-accent); opacity:1; }
 .beats::after { content:""; position:absolute; left:var(--played); top:0; bottom:0; width:3px; border-radius:2px; background:var(--music-accent); transform:translateX(-50%); }
 .clock { display:flex; justify-content:space-between; margin-top:3px; color:var(--color-muted); font:600 11px/1.2 "Helvetica Neue",var(--font-body); font-variant-numeric:tabular-nums; }
@@ -138,7 +85,7 @@ defineExpose({ pause })
 .music-player .music-error { grid-column:1/-1; margin-top:8px; }
 @media (prefers-reduced-motion:no-preference) {
   .beats i { transition:transform .28s var(--ease-out); }
-  .playing .beats i { transition:none; }
+  .playing .beats i { transition:transform 55ms linear; }
   .playing .transport { box-shadow:0 0 0 calc(var(--bass, 0) * 7px) #ff4f002b; }
   .playing .beats::after { transition:left .22s linear; }
   .music-player button { border:0; transition:transform .23s var(--ease-pop); }

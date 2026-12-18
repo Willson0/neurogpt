@@ -66,6 +66,59 @@ async function blobUrl(path) {
 
 const clean = (q) => Object.fromEntries(Object.entries(q || {}).filter(([, v]) => v !== '' && v !== null && v !== undefined))
 
+// Leave space for multipart headers even behind a proxy with a 1 MiB request cap.
+const chunkSize = 896 * 1024
+
+async function uploadMusic(values, entries, progress) {
+  const total = entries.reduce((sum, item) => sum + item.file.size, 0)
+  const invalid = entries.find(({ field, file }) => !file.size || file.size > (field === 'image_urls' ? 10 : 20) * 1024 * 1024)
+  if (invalid || total > 50 * 1024 * 1024) {
+    const message = invalid ? 'Выберите непустые файлы до 20 МБ каждый, для фото — до 10 МБ.' : 'Общий размер файлов — до 50 МБ.'
+    throw new ApiError(422, { errors: { file: [message] } })
+  }
+  if (total <= chunkSize) {
+    const form = new FormData()
+    for (const [key, value] of Object.entries(values)) {
+      if (Array.isArray(value)) value.forEach(item => form.append(key + '[]', item))
+      else form.append(key, typeof value === 'boolean' ? Number(value) : value)
+    }
+    for (const { key, file } of entries) form.append(key, file)
+    return request('POST', '/music', { form })
+  }
+
+  let sent = 0
+  const files = []
+  progress?.(0)
+  for (const { field, file } of entries) {
+    const id = crypto.randomUUID()
+    for (let offset = 0; offset < file.size; offset += chunkSize) {
+      const chunk = file.slice(offset, offset + chunkSize)
+      const form = new FormData()
+      form.append('id', id)
+      form.append('offset', offset)
+      form.append('chunk', chunk, 'part')
+      // Only retry idempotent chunks. Never replay a billable generation.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await request('POST', '/music/chunk', { form })
+          break
+        } catch (e) {
+          if (attempt < 2 && [0, 502, 503, 504].includes(e.status)) {
+            await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)))
+            continue
+          }
+          e.uploadFailed = true
+          throw e
+        }
+      }
+      sent += chunk.size
+      progress?.(Math.floor(sent * 100 / total))
+    }
+    files.push({ id, field, size: file.size })
+  }
+  return request('POST', '/music', { json: { ...values, music_files: files } })
+}
+
 export const api = {
   bootstrap: () => request('GET', '/bootstrap'),
   me: () => request('GET', '/me'),
@@ -92,17 +145,14 @@ export const api = {
   updateGeneration: (id, patch) => request('PATCH', `/generations/${id}`, { json: patch }),
   cancelGeneration: (id) => request('POST', `/generations/${id}/cancel`),
   musicProfiles: () => request('GET', '/music/profiles'),
-  createMusic: (fields, file, uploads = {}) => {
+  createMusic: (fields, file, uploads = {}, progress) => {
     const values = clean(fields)
-    if (!file && !Object.values(uploads).some(files => files.length)) return request('POST', '/music', { json: values })
-    const form = new FormData()
-    for (const [key, value] of Object.entries(values)) {
-      if (Array.isArray(value)) value.forEach((item) => form.append(key + '[]', item))
-      else form.append(key, typeof value === 'boolean' ? Number(value) : value)
+    const entries = file ? [{ key: 'file', field: 'file', file }] : []
+    for (const [key, files] of Object.entries(uploads)) {
+      const field = key.startsWith('references[') ? key.slice(11, -1) : key
+      files.forEach(item => entries.push({ key: key + '[]', field, file: item }))
     }
-    if (file) form.append('file', file)
-    for (const [key, files] of Object.entries(uploads)) files.forEach(item => form.append(key + '[]', item))
-    return request('POST', '/music', { form })
+    return entries.length ? uploadMusic(values, entries, progress) : request('POST', '/music', { json: values })
   },
   musicDownload: (id, track) => blobUrl(`/music/${id}/tracks/${track}/download`),
   sendTrack: (id, track) => request('POST', `/music/${id}/tracks/${track}/send`),

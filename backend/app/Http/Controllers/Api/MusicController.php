@@ -7,18 +7,22 @@ use App\Models\Generation;
 use App\Services\Generation\GenerationRunner;
 use App\Services\Generation\GenerationService;
 use App\Services\Generation\MusicStudio;
+use App\Services\Generation\MusicUploads;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
 class MusicController
 {
-    public function store(Request $request, MusicStudio $studio, GenerationService $service, GenerationController $generations)
+    public function store(Request $request, MusicStudio $studio, GenerationService $service, GenerationController $generations, MusicUploads $uploads)
     {
         abort_unless(config('neurogpt.features.songs'), 404);
-        $data = $studio->prepare($request);
-        $file = $data['music']['file_field'] ? $request->file('file') : null;
 
-        return $generations->queue($request, $service, $data, $file);
+        return $uploads->withFiles($request, function (Request $request) use ($studio, $service, $generations) {
+            $data = $studio->prepare($request);
+            $file = $data['music']['file_field'] ? $request->file('file') : null;
+
+            return $generations->queue($request, $service, $data, $file);
+        });
     }
 
     public function profiles(Request $request)

@@ -9,6 +9,8 @@ use App\Services\Generation\FakeProvider;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class MusicTest extends TestCase
@@ -26,6 +28,119 @@ class MusicTest extends TestCase
     private function audio(): string
     {
         return app(FakeProvider::class)->media(new Generation(['kind' => 'song']), new AiModel, null)->bytes;
+    }
+
+    public function test_mashup_accepts_two_twenty_mib_files_in_small_requests(): void
+    {
+        $this->user(101, 1000);
+        Queue::fake();
+        $files = [];
+        $size = 20 * 1024 * 1024;
+        $audio = $this->audio();
+        foreach (['a', 'b'] as $fill) {
+            $id = (string) Str::uuid();
+            for ($offset = 0; $offset < $size; $offset += 896 * 1024) {
+                $part = str_pad($offset ? '' : $audio, min(896 * 1024, $size - $offset), $fill);
+                $this->as(101)->post('/api/music/chunk', [
+                    'id' => $id, 'offset' => $offset,
+                    'chunk' => UploadedFile::fake()->createWithContent('part', $part),
+                ])->assertNoContent();
+            }
+            $files[] = ['id' => $id, 'size' => $size, 'field' => 'mashup_files'];
+        }
+        $this->assertSame(1000, User::findOrFail(101)->balance);
+        $payload = ['operation' => 'mashup', 'title' => 'Mix', 'style' => 'Pop', 'music_files' => $files];
+        $id = $this->as(101)->postJson('/api/music', $payload)->assertCreated()->json('data.0.id');
+        $disk = Storage::disk('local');
+        $paths = $disk->allFiles(Generation::findOrFail($id)->input_path);
+        $this->assertCount(2, $paths);
+        foreach (['a', 'b'] as $index => $fill) {
+            $this->assertSame($size, $disk->size($paths[$index]));
+            $this->assertSame($fill, file_get_contents($disk->path($paths[$index]), false, null, -1));
+        }
+        $this->assertSame([], $disk->files('music-uploads'));
+        $this->as(101)->postJson('/api/music', $payload)->assertUnprocessable();
+        $this->assertSame(1, Generation::count());
+    }
+
+    public function test_music_chunks_are_private_retryable_and_checked_before_billing(): void
+    {
+        $this->user(101, 100);
+        $this->user(102, 100);
+        $id = (string) Str::uuid();
+        $audio = $this->audio();
+        for ($i = 0; $i < 2; $i++) {
+            $this->as(101)->post('/api/music/chunk', [
+                'id' => $id, 'offset' => 0, 'chunk' => UploadedFile::fake()->createWithContent('part', $audio),
+            ])->assertNoContent();
+        }
+        $disk = Storage::disk('local');
+        $this->assertSame(strlen($audio), $disk->size('music-uploads/101-'.$id));
+        $payload = ['operation' => 'voice_phrase', 'music_files' => [
+            ['id' => $id, 'size' => strlen($audio), 'field' => 'file'],
+        ]];
+        $this->as(102)->postJson('/api/music', $payload)->assertUnprocessable();
+        $payload['music_files'][0]['size']++;
+        $this->as(101)->postJson('/api/music', $payload)->assertUnprocessable();
+        $this->assertSame([], $disk->files('music-uploads'));
+        $this->assertSame(100, User::findOrFail(101)->balance);
+        $this->assertSame(0, Generation::count());
+    }
+
+    public function test_missing_chunks_and_oversized_files_are_rejected_and_stale_parts_are_pruned(): void
+    {
+        $this->user(101, 100);
+        $id = (string) Str::uuid();
+        $chunk = fn () => UploadedFile::fake()->createWithContent('part', 'data');
+        $this->as(101)->post('/api/music/chunk', [
+            'id' => $id, 'offset' => 999, 'chunk' => $chunk(),
+        ])->assertStatus(409);
+        $this->as(101)->post('/api/music/chunk', [
+            'id' => $id, 'offset' => 20 * 1024 * 1024 - 1, 'chunk' => $chunk(),
+        ])->assertUnprocessable();
+        $this->as(101)->post('/api/music/chunk', [
+            'id' => $id, 'offset' => 0, 'chunk' => $chunk(),
+        ])->assertNoContent();
+
+        $disk = Storage::disk('local');
+        $path = 'music-uploads/101-'.$id;
+        $uploads = app(\App\Services\Generation\MusicUploads::class);
+        $uploads->prune();
+        $disk->assertExists($path);
+        touch($disk->path($path), time() - 3700);
+        clearstatcache();
+        $uploads->prune();
+        $disk->assertMissing($path);
+    }
+
+    public function test_chunked_voice_and_reference_uploads_keep_their_contents_and_mime_checks(): void
+    {
+        $this->user(101, 1000);
+        Queue::fake();
+        $disk = Storage::disk('local');
+        $audio = $this->audio();
+        $upload = function (string $field, string $bytes) {
+            $id = (string) Str::uuid();
+            $this->as(101)->post('/api/music/chunk', [
+                'id' => $id, 'offset' => 0, 'chunk' => UploadedFile::fake()->createWithContent('part', $bytes),
+            ])->assertNoContent();
+
+            return ['id' => $id, 'field' => $field, 'size' => strlen($bytes)];
+        };
+        $voice = ['operation' => 'voice_phrase', 'start' => 0, 'end' => 5];
+        $this->as(101)->postJson('/api/music', $voice + [
+            'music_files' => [$upload('file', 'invalid audio')],
+        ])->assertUnprocessable()->assertJsonValidationErrors('file');
+        $id = $this->as(101)->postJson('/api/music', $voice + [
+            'music_files' => [$upload('file', $audio)],
+        ])->assertCreated()->json('data.0.id');
+        $this->assertSame($audio, $disk->get(Generation::findOrFail($id)->input_path));
+        $id = $this->as(101)->postJson('/api/music', [
+            'operation' => 'generate', 'music_files' => [$upload('audio_urls', $audio)],
+        ])->assertCreated()->json('data.0.id');
+        $paths = $disk->files(Generation::findOrFail($id)->input_path.'/audio_urls');
+        $this->assertSame($audio, $disk->get($paths[0]));
+        $this->assertSame([], $disk->files('music-uploads'));
     }
 
     public function test_suno_variants_can_be_played_downloaded_and_sent_individually(): void

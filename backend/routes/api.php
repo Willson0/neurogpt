@@ -52,6 +52,7 @@ Route::middleware(['throttle:guard', TelegramAuth::class, 'throttle:api'])->grou
     Route::get('generations/{generation}', [GenerationController::class, 'show'])->whereNumber('generation');
     Route::patch('generations/{generation}', [GenerationController::class, 'update'])->whereNumber('generation');
     Route::post('generations/{generation}/cancel', [GenerationController::class, 'cancel'])->whereNumber('generation');
+    Route::post('music/chunk', [\App\Services\Generation\MusicUploads::class, 'append']);
     Route::post('music', [\App\Http\Controllers\Api\MusicController::class, 'store'])->middleware('throttle:generate');
     Route::get('music/profiles', [\App\Http\Controllers\Api\MusicController::class, 'profiles']);
     Route::get('music/{generation}/tracks/{track}/download', [\App\Http\Controllers\Api\MusicController::class, 'download'])->whereNumber(['generation', 'track']);

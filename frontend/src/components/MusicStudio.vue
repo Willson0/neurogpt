@@ -156,6 +156,7 @@
           <label class="music-check"><input v-model="draft.auto_send" type="checkbox"> Отправить готовые треки в Telegram</label>
         </div>
       </template>
+      <p v-if="uploadPercent !== null" class="music-muted" role="status">Загрузка файлов · {{ uploadPercent }}%</p>
       <p v-if="error" class="music-error" role="alert">{{ error }}</p>
       <button class="music-submit" type="submit" :disabled="busy || !ready">
         {{ busy ? 'Отправляем…' : (operation === 'cover_audio' ? 'Создать кавер' : 'Создать песню') + ' · ' + priceLabel(operation, draft.model) }}
@@ -206,6 +207,7 @@
         </div>
       </details>
       <label v-if="editing.operation !== 'persona'" class="music-check"><input v-model="editForm.auto_send" type="checkbox"> Отправить в Telegram</label>
+      <p v-if="uploadPercent !== null" class="music-muted" role="status">Загрузка файлов · {{ uploadPercent }}%</p>
       <p v-if="error" class="music-error" role="alert">{{ error }}</p>
       <button class="music-submit" type="submit" :disabled="busy">{{ busy ? 'Отправляем…' : editLabels[editing.operation] + ' · ' + priceLabel(editing.operation, editForm.model) }}</button>
     </form>
@@ -242,6 +244,7 @@
           <button type="button" class="pill-btn" :disabled="busy || running('voice_create')" @click="resetVoice">Другая запись</button>
         </div>
       </form>
+      <p v-if="uploadPercent !== null" class="music-muted" role="status">Загрузка файлов · {{ uploadPercent }}%</p>
       <p v-if="error" class="music-error" role="alert">{{ error }}</p>
     </section>
 
@@ -339,6 +342,7 @@ const ignoredPhrases = new Set()
 const usedPhrases = new Set()
 const dismissed = ref(new Set())
 const busy = ref(false)
+const uploadPercent = ref(null)
 const loading = ref(false)
 const loadError = ref(false)
 const error = ref('')
@@ -693,7 +697,7 @@ async function submit(operation, fields, file, uploads, snapshot) {
   error.value = ''
   tg.haptic('medium')
   try {
-    const result = await api.createMusic({ operation, ...fields }, file, uploads)
+    const result = await api.createMusic({ operation, ...fields }, file, uploads, percent => { uploadPercent.value = percent })
     app.setUser(result.user)
     const job = result.data[0]
     if (snapshot && job.status !== 'done') app.musicRecoveries[job.id] = snapshot
@@ -713,7 +717,8 @@ async function submit(operation, fields, file, uploads, snapshot) {
     else if (e.status === 422) {
       const errors = Object.values(e.body?.errors || {}).flat()
       error.value = errors.find(message => /[А-Яа-яЁё]/.test(message)) || 'Проверьте формат, длину и значения заполненных полей.'
-    } else if (e.status === 413) error.value = 'Размер загрузки превышает лимит.'
+    } else if (e.status === 413) error.value = 'Сервер отклонил загрузку. Токены не списаны. Сообщите об ошибке в поддержку.'
+    else if (e.uploadFailed && [0, 409, 502, 503, 504].includes(e.status)) error.value = 'Загрузка прервалась. Повторите отправку. Токены не списаны.'
     else if (e.status === 404) error.value = 'Модель, профиль или исходный трек недоступны.'
     else if (e.status === 401) error.value = 'Сеанс истёк. Откройте приложение заново из Telegram.'
     else if (e.status === 403) error.value = e.code === 'model_locked' ? 'Эта модель доступна по подписке.' : 'У вас нет доступа к этой операции.'
@@ -725,6 +730,7 @@ async function submit(operation, fields, file, uploads, snapshot) {
     return null
   } finally {
     busy.value = false
+    uploadPercent.value = null
   }
 }
 

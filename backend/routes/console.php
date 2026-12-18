@@ -27,4 +27,6 @@ Schedule::command('neurogpt:sync-bot')->everyFiveMinutes()->withoutOverlapping()
 
 Schedule::command('payments:renew')->everyFiveMinutes()->withoutOverlapping();
 
+Schedule::call(fn () => app(\App\Services\Generation\MusicUploads::class)->prune())->everyFifteenMinutes();
+
 Schedule::command('providers:prune-events')->daily()->withoutOverlapping();

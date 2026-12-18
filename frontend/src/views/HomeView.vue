@@ -13,7 +13,7 @@
       <button type="button" class="pill-btn" @click="app.push('plans')">Продлить</button>
     </div>
 
-    <h1 v-if="app.mode !== 'song'" class="hero-h">Что создадим?<small>Напишите идею, остальное сделаем сами</small></h1>
+    <h1 class="hero-h">Что создадим?<small>Напишите идею, остальное сделаем сами</small></h1>
 
     <div class="home-a">
     <LensBar :active="app.mode" label="Что создаём">

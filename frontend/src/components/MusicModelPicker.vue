@@ -99,6 +99,7 @@ function onKey(e) {
 .model-trigger[aria-expanded=true] svg { transform:rotate(180deg); }
 .model-list { z-index:var(--z-dropdown); position:absolute; right:0; top:calc(100% + 6px); min-width:100%; width:min(216px,75vw); padding:5px; background:var(--color-surface); border:1px solid var(--music-line); border-radius:19px; box-shadow:0 12px 38px #0003; overflow:auto; overscroll-behavior:contain; transform-origin:top right; }
 .model-list.above { top:auto; bottom:calc(100% + 6px); transform-origin:bottom right; }
+.model-list button + button { margin-top:5px; }
 .model-list button { width:100%; text-align:left; border:none; background:none; border-radius:14px; min-height:46px; }
 .model-list .pointed, .model-list button:not(:disabled):hover { background:var(--color-surface-2); }
 .model-list [aria-selected=true] { background:var(--music-tint); color:var(--music-accent); }

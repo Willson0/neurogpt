@@ -14,12 +14,13 @@
       <button v-if="recordable" type="button" class="pill-btn" :disabled="requesting" @click="recording ? stop() : start()">{{ recording ? 'Остановить запись' : 'Записать с микрофона' }}</button>
       <button v-if="modelValue" type="button" class="pill-btn" @click="clear">Убрать запись</button>
     </div>
-    <audio v-if="preview" :src="preview" controls preload="metadata" :aria-label="label" />
+    <MusicPlayer v-if="preview" :key="preview" :src="preview" :label="label" />
     <p v-if="error" class="music-error" role="alert">{{ error }}</p>
   </div>
 </template>
 
 <script setup>
+import MusicPlayer from './MusicPlayer.vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
 
 const props = defineProps({ modelValue: File, label: String, recordable: Boolean })

@@ -1,7 +1,7 @@
 <template>
   <section ref="studio" class="music-studio" aria-labelledby="music-title">
     <header class="music-hero">
-      <h1 id="music-title">Студия песен</h1>
+      <h2 id="music-title">Студия песен</h2>
       <div class="record" aria-hidden="true" :style="{ '--turn': (tab === 'compose' ? modeIndex : tab === 'voice' ? 4 : 3) * 64 + 'deg' }" :class="{ spinning: activeJobs.length }"><i /></div>
       <nav class="music-tabs" aria-label="Студия">
         <button v-for="item in tabs" :key="item.id" type="button" :aria-pressed="tab === item.id" data-own-haptics @click="switchTab(item.id)">
@@ -135,11 +135,7 @@
                   <label class="music-field"><span>Длина, сек.</span><input v-model.number="draft.duration" type="number" min="10" max="360" placeholder="Авто"></label>
                   <label v-if="!draft.instrumental" class="music-field"><span>Вокал</span><select v-model="draft.vocal_gender"><option value="">Любой</option><option value="f">Женский</option><option value="m">Мужской</option></select></label>
                 </div>
-                <label v-for="slider in sliders" :key="slider.id" class="music-field">
-                  <span>{{ slider.label }} <small>{{ draft[slider.id] === '' ? 'Авто' : draft[slider.id] }}</small></span>
-                  <input type="range" :min="0" :max="slider.max" :step="slider.step" :value="draft[slider.id] === '' ? slider.default : draft[slider.id]" @input="draft[slider.id] = Number($event.target.value)">
-                  <button v-if="draft[slider.id] !== ''" type="button" class="music-reset" @click="draft[slider.id] = ''">Сбросить</button>
-                </label>
+                <MusicSlider v-for="slider in sliders" :key="slider.id" :setting="slider" v-model="draft[slider.id]" @reset="draft[slider.id] = ''" />
               </template>
             </div>
           </details>
@@ -206,7 +202,7 @@
           </div>
           <label v-if="!editForm.instrumental" class="music-field"><span>Вокал</span><select v-model="editForm.vocal_gender"><option value="">Любой</option><option value="f">Женский</option><option value="m">Мужской</option></select></label>
           <label v-if="profiles.length && !['add_vocals', 'add_instrumental'].includes(editing.operation)" class="music-field"><span>Голос или шаблон</span><select v-model="editForm.profile_id"><option value="">Без шаблона</option><option v-for="p in profiles.filter(item => !editForm.instrumental || item.music.profile_type === 'style_persona')" :key="p.id" :value="p.id">{{ p.music.name }}</option></select></label>
-          <label v-for="slider in sliderSettings.filter(item => !editForm.instrumental || item.id !== 'audio_weight')" :key="slider.id" class="music-field"><span>{{ slider.label }} <small>{{ editForm[slider.id] ?? 'Авто' }}</small></span><input type="range" min="0" :max="slider.max" :step="slider.step" :value="editForm[slider.id] ?? slider.default" @input="editForm[slider.id] = Number($event.target.value)"><button v-if="editForm[slider.id] != null" type="button" class="music-reset" @click="delete editForm[slider.id]">Сбросить</button></label>
+          <MusicSlider v-for="slider in sliderSettings.filter(item => !editForm.instrumental || item.id !== 'audio_weight')" :key="slider.id" :setting="slider" v-model="editForm[slider.id]" @reset="delete editForm[slider.id]" />
         </div>
       </details>
       <label v-if="editing.operation !== 'persona'" class="music-check"><input v-model="editForm.auto_send" type="checkbox"> Отправить в Telegram</label>
@@ -262,7 +258,7 @@
       <p v-else-if="!tracks.length && !activeJobs.length && !loadError" class="music-empty"><svg aria-hidden="true"><use href="#i-music" /></svg>Здесь появятся готовые песни</p>
       <label v-if="tracks.length" class="music-field"><span>Найти в моих треках</span><input v-model.trim="trackQuery" type="search" placeholder="Название или промпт"></label>
       <p v-if="trackQuery && !matchingTracks.length" class="music-muted">{{ nextPage ? 'В загруженных треках совпадений нет. Можно загрузить ещё.' : 'Ничего не найдено. Измените запрос.' }}</p>
-      <MusicTrack v-for="item in matchingTracks" :key="item.key" v-bind="item" @edit="openEdit" @play="play" />
+      <MusicTrack v-for="item in matchingTracks" :key="item.key" v-bind="item" @edit="openEdit" />
       <button v-if="nextPage || loadError" type="button" class="pill-btn" :disabled="loading" @click="load(nextPage || 1)">{{ loadError ? 'Повторить загрузку' : 'Показать ещё' }}</button>
     </section>
 
@@ -274,6 +270,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import MusicAudioInput from './MusicAudioInput.vue'
 import ImageTransfer from './ImageTransfer.vue'
 import MusicModelPicker from './MusicModelPicker.vue'
+import MusicSlider from './MusicSlider.vue'
 import MusicTrack from './MusicTrack.vue'
 import { useApp } from '../stores/app'
 import { api } from '../services/api'
@@ -348,7 +345,7 @@ const error = ref('')
 const nextPage = ref(null)
 const cancelling = ref(null)
 const editing = ref(null)
-const modes = ['По идее', 'Вручную', 'По аудио']
+const modes = ['Авто', 'Вручную', 'По аудио']
 const audioMode = computed(() => !!editing.value?.reference)
 const modeIndex = computed(() => audioMode.value ? 2 : draft.custom_mode ? 1 : 0)
 let savedAudio = null
@@ -407,7 +404,6 @@ const templateName = ref('')
 const templateKey = 'ng_music_templates_' + (app.user?.id || app.user?.telegram_id || 'local')
 const saved = ref(readTemplates())
 let timer
-let lastPlayer
 let closed = false
 let polling = false
 
@@ -533,11 +529,6 @@ function selectTab(id) {
   tab.value = id
   error.value = ''
   if (id === 'library' && !audioMode.value) editing.value = null
-}
-
-function play(audio) {
-  if (lastPlayer && lastPlayer !== audio) lastPlayer.pause()
-  lastPlayer = audio
 }
 
 function updateJobs(items) {

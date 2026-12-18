@@ -10,7 +10,7 @@
       <span class="music-track-chevron" aria-hidden="true"></span>
     </summary>
     <div class="music-track-detail">
-      <audio ref="player" controls preload="none" :src="track.url" :aria-label="track.title || generation.prompt || version" @play="pauseOthers" />
+      <MusicPlayer v-if="loaded" ref="player" :key="track.url" :src="track.url" :duration="track.duration" :label="track.title || generation.prompt || version" />
       <div class="music-track-actions">
         <button type="button" class="pill-btn" :disabled="downloading" @click="download"><svg class="ic-s" aria-hidden="true"><use href="#i-down" /></svg>{{ downloading ? 'Готовим файл…' : 'Скачать' }}</button>
         <button type="button" class="pill-btn" :disabled="sending" @click="send">{{ sending ? 'Отправляем…' : 'В чат' }}</button>
@@ -36,13 +36,14 @@
 
 <script setup>
 import { computed, ref } from 'vue'
+import MusicPlayer from './MusicPlayer.vue'
 import { api } from '../services/api'
 import { tg } from '../services/telegram'
 import { tok } from '../services/format'
 import { useApp } from '../stores/app'
 
 const props = defineProps({ generation: Object, track: Object, index: Number, cover: Object })
-const emit = defineEmits(['edit', 'play'])
+const emit = defineEmits(['edit'])
 const app = useApp()
 const sending = ref(false)
 const downloading = ref(false)
@@ -54,8 +55,11 @@ const duration = computed(() => {
 })
 const version = computed(() => 'Вариант ' + (props.index + 1) + (props.generation.music?.model ? ' · ' + props.generation.music.model.replaceAll('_', ' ') : ''))
 
-function onToggle(event) { if (!event.currentTarget.open) player.value?.pause() }
-function pauseOthers(event) { emit('play', event.currentTarget) }
+const loaded = ref(false)
+function onToggle(event) {
+  if (event.currentTarget.open) loaded.value = true
+  else player.value?.pause()
+}
 function edit(operation) { emit('edit', { operation, generation: props.generation, track: props.track, index: props.index }) }
 
 async function download() {

@@ -2,16 +2,16 @@
   <section ref="studio" class="music-studio" aria-labelledby="music-title">
     <header class="music-hero">
       <h1 id="music-title">Студия песен</h1>
-      <div class="record" aria-hidden="true" :class="{ spinning: activeJobs.length }"><i /></div>
+      <div class="record" aria-hidden="true" :style="{ '--turn': (tab === 'compose' ? modeIndex : tab === 'voice' ? 4 : 3) * 64 + 'deg' }" :class="{ spinning: activeJobs.length }"><i /></div>
       <nav class="music-tabs" aria-label="Студия">
-        <button v-for="item in tabs" :key="item.id" type="button" :aria-pressed="tab === item.id" @click="selectTab(item.id)">
+        <button v-for="item in tabs" :key="item.id" type="button" :aria-pressed="tab === item.id" data-own-haptics @click="switchTab(item.id)">
           {{ item.label }}
         </button>
       </nav>
     </header>
 
     <div v-if="visibleJobs.length" class="music-queue" aria-label="Задачи студии" aria-live="polite">
-      <h2 v-if="activeJobs.length">Генерации в процессе</h2>
+      <h2 v-if="activeJobs.length"><span class="music-meter" aria-hidden="true"><i /><i /><i /><i /><i /></span>Генерации в процессе</h2>
       <template v-for="(item, index) in visibleJobs" :key="item.id">
         <h2 v-if="index === activeJobs.length">Ошибки и отмены</h2>
         <div class="music-job">
@@ -33,144 +33,136 @@
       </div>
     </div>
 
-    <form v-if="tab === 'compose' && !editing" ref="songForm" class="music-panel composer" @submit.prevent="generate">
+    <form v-if="tab === 'compose' && (!editing || editing.reference)" ref="songForm" class="music-panel composer"
+          @submit.prevent="audioMode ? submitReference() : generate()">
       <div class="music-heading">
         <h2>Новая песня</h2>
-        <select v-model="draft.model" class="music-model" aria-label="Модель Suno">
-          <option v-for="model in models" :key="model.id" :value="model.id" :disabled="app.isLocked(model)">{{ model.name }}</option>
-        </select>
+        <MusicModelPicker v-model="draft.model" :models="models" :disabled="busy" />
       </div>
-      <div class="music-switch music-switch-create" role="group" aria-label="Режим создания">
-        <button type="button" :aria-pressed="!draft.custom_mode" @click="draft.custom_mode = false">По идее</button>
-        <button type="button" :aria-pressed="draft.custom_mode" @click="draft.custom_mode = true">Вручную</button>
-        <button type="button" :aria-pressed="false" @click="openEdit({ operation: 'cover_audio', reference: true })">По аудио</button>
+      <div class="music-switch music-switch-create" role="group" aria-label="Режим создания" :style="{ '--choice': modeIndex }">
+        <button v-for="(label, i) in modes" :key="label" type="button" :aria-pressed="modeIndex === i"
+                :disabled="busy" data-own-haptics @click="changeMode(i)">{{ label }}</button>
       </div>
 
-      <div class="song-main">
-        <label v-if="!draft.custom_mode" class="music-field">
-          <span>Идея песни <small>{{ draft.prompt.length }} / 3000</small></span>
-          <textarea v-model.trim="draft.prompt" rows="4" maxlength="3000" placeholder="О чём спеть? Например, о ночной поездке по городу под тёплый синтвейв" />
-        </label>
-        <label v-else class="music-field"><span>Название песни</span><input v-model.trim="draft.title" maxlength="80" placeholder="Как назвать трек?" required></label>
-        <div class="song-styles">
-          <span>Стиль</span>
-          <div class="music-chips" aria-label="Быстрые стили">
-            <button v-for="preset in styles" :key="preset.name" type="button" class="pill-btn" :aria-pressed="draft.style === preset.value" @click="draft.style = draft.style === preset.value ? '' : preset.value">{{ preset.name }}</button>
+      <template v-if="audioMode">
+        <div class="song-main audio-source">
+          <div class="music-switch" :style="{ '--choice': editForm.method === 'cover' ? 0 : 1 }" role="group" aria-label="Что взять из записи">
+            <button type="button" :aria-pressed="editForm.method === 'cover'" :disabled="busy" data-own-haptics @click="changeMethod('cover')">Мелодию</button>
+            <button type="button" :aria-pressed="editForm.method === 'style'" :disabled="busy" data-own-haptics @click="changeMethod('style')">Звучание</button>
           </div>
+          <p :key="editForm.method" class="music-muted">{{ editForm.method === 'cover'
+            ? 'Suno попробует спеть ваш текст на исходную мелодию. Используйте запись, которую вам разрешено перерабатывать.'
+            : 'Устройство оценит темп и динамику. Suno получит описание звучания для новой песни.' }}</p>
+          <MusicAudioInput v-model="editFile" label="Исходное аудио · до 20 МБ" />
+          <p v-if="analyzing" class="music-muted" role="status">Анализируем звучание…</p>
+          <p v-else-if="referenceStyle" class="music-reference-result" role="status"><b>Звучание записи</b>{{ referenceStyle }}</p>
+          <p v-else-if="analysisError" class="music-error" role="alert">{{ analysisError }}</p>
         </div>
-        <label class="music-check"><input v-model="draft.instrumental" type="checkbox">Без вокала</label>
-        <label v-if="draft.custom_mode" class="music-field"><span>Жанр, настроение и инструменты</span><textarea v-model.trim="draft.style" rows="2" maxlength="1000" placeholder="Инди-поп, мягкие синтезаторы, 100 BPM" /></label>
-        <div v-if="draft.custom_mode && !draft.instrumental" class="music-stack">
-          <label class="music-field"><span>Текст песни <small>{{ draft.lyrics.length }} / 5000</small></span><textarea v-model="draft.lyrics" rows="6" maxlength="5000" placeholder="[Verse]&#10;[Chorus]" /></label>
-          <div class="music-chips">
-            <button type="button" class="pill-btn" @click="insertSection('Verse')">+ Куплет</button>
-            <button type="button" class="pill-btn" @click="insertSection('Chorus')">+ Припев</button>
-            <button type="button" class="pill-btn" @click="insertSection('Bridge')">+ Бридж</button>
-          </div>
+        <div class="song-options audio-words">
+          <label class="music-field"><span>Название песни</span><input v-model.trim="editForm.title" maxlength="80" required></label>
+          <label class="music-field"><span>Ваш текст <small>{{ editForm.lyrics.length }} / 5000</small></span>
+            <textarea v-model.trim="editForm.lyrics" rows="6" maxlength="5000" placeholder="[Verse]&#10;[Chorus]" required />
+          </label>
+          <label class="music-field"><span>Пожелания к звучанию <small>Необязательно</small></span>
+            <textarea v-model.trim="editForm.style" rows="2" maxlength="780" placeholder="Например, живые барабаны и мягкий вокал" />
+          </label>
+          <label class="music-check"><input v-model="editForm.auto_send" type="checkbox"> Отправить в Telegram</label>
         </div>
-      </div>
-      <div class="song-options">
-        <details v-if="!draft.instrumental" class="music-more" :open="lyricsOpen" @toggle="lyricsOpen = $event.target.open">
-          <summary>Сочинить текст</summary>
-          <div class="music-stack">
-            <label class="music-field"><span>Тема для текста</span><textarea v-model.trim="draft.lyricPrompt" rows="2" maxlength="1500" placeholder="Тема, язык и настроение песни" /></label>
-            <button type="button" class="pill-btn hot" :disabled="busy || running('lyrics') || !(draft.lyricPrompt || draft.prompt)" @click="generateLyrics">{{ running('lyrics') ? 'Пишем текст…' : 'Сочинить · ' + priceLabel('lyrics') }}</button>
-            <div v-for="(variant, index) in lyricOptions" :key="index" class="music-option">
-              <details><summary>{{ variant.title || 'Черновик ' + (index + 1) }}</summary><p class="music-lyrics">{{ variant.text }}</p></details>
-              <button type="button" class="pill-btn" @click="applyLyrics(variant)">В редактор</button>
+      </template>
+      <template v-else>
+        <div :key="modeIndex" class="song-main">
+          <label v-if="!draft.custom_mode" class="music-field">
+            <span>Идея песни <small>{{ draft.prompt.length }} / 3000</small></span>
+            <textarea v-model.trim="draft.prompt" rows="4" maxlength="3000" placeholder="О чём спеть? Например, о ночной поездке по городу под тёплый синтвейв" />
+          </label>
+          <label v-else class="music-field"><span>Название песни</span><input v-model.trim="draft.title" maxlength="80" placeholder="Как назвать трек?" required></label>
+          <div class="song-styles">
+            <span>Стиль</span>
+            <div class="music-chips" aria-label="Быстрые стили">
+              <button v-for="preset in styles" :key="preset.name" type="button" class="pill-btn" :aria-pressed="draft.style === preset.value" data-own-haptics @click="toggleStyle(preset)">{{ preset.name }}</button>
             </div>
           </div>
-        </details>
+          <label class="music-check"><input v-model="draft.instrumental" type="checkbox">Без вокала</label>
+          <label v-if="draft.custom_mode" class="music-field"><span>Жанр, настроение и инструменты</span><textarea v-model.trim="draft.style" rows="2" maxlength="1000" placeholder="Инди-поп, мягкие синтезаторы, 100 BPM" /></label>
+          <div v-if="draft.custom_mode && !draft.instrumental" class="music-stack">
+            <label class="music-field"><span>Текст песни <small>{{ draft.lyrics.length }} / 5000</small></span><textarea v-model="draft.lyrics" rows="6" maxlength="5000" placeholder="[Verse]&#10;[Chorus]" /></label>
+            <div class="music-chips">
+              <button type="button" class="pill-btn" @click="insertSection('Verse')">+ Куплет</button>
+              <button type="button" class="pill-btn" @click="insertSection('Chorus')">+ Припев</button>
+              <button type="button" class="pill-btn" @click="insertSection('Bridge')">+ Бридж</button>
+            </div>
+          </div>
+        </div>
+        <div class="song-options">
+          <details v-if="!draft.instrumental" class="music-more" :open="lyricsOpen" @toggle="lyricsOpen = $event.target.open">
+            <summary>Сочинить текст</summary>
+            <div class="music-stack">
+              <label class="music-field"><span>Тема для текста</span><textarea v-model.trim="draft.lyricPrompt" rows="2" maxlength="1500" placeholder="Тема, язык и настроение песни" /></label>
+              <button type="button" class="pill-btn hot" :disabled="busy || running('lyrics') || !(draft.lyricPrompt || draft.prompt)" @click="generateLyrics">{{ running('lyrics') ? 'Пишем текст…' : 'Сочинить · ' + priceLabel('lyrics') }}</button>
+              <div v-for="(variant, index) in lyricOptions" :key="index" class="music-option">
+                <details><summary>{{ variant.title || 'Черновик ' + (index + 1) }}</summary><p class="music-lyrics">{{ variant.text }}</p></details>
+                <button type="button" class="pill-btn" @click="applyLyrics(variant)">В редактор</button>
+              </div>
+            </div>
+          </details>
 
-        <details ref="referencePanel" class="music-more">
-          <summary>{{ draft.custom_mode ? 'Параметры звучания' : 'Стиль и референсы' }}<small v-if="!draft.custom_mode && hasReferences">{{ Object.values(chosenFiles).flat().length }}</small></summary>
-          <div class="music-stack">
-            <template v-if="!draft.custom_mode">
-              <label class="music-field"><span>Музыкальный стиль</span><textarea v-model.trim="draft.style" rows="2" maxlength="1000" /></label>
-              <label v-if="!draft.instrumental" class="music-field"><span>Текст как референс</span><textarea v-model="draft.lyrics" rows="3" maxlength="5000" /></label>
-              <div v-for="item in references" :key="item.id" class="music-option">
-                <label class="pill-btn">{{ item.label }}<input class="visually-hidden" type="file" :accept="item.accept" :multiple="item.limit > 1" @change="pickReferences(item, $event)"></label>
-                <ImageTransfer v-if="item.id === 'image_urls'" zone=".composer" multiple bmp @images="addImages(item, $event)" />
-                <div v-for="(file, index) in chosenFiles[item.id]" :key="index" class="music-option">
-                  <span>{{ file.name }}</span><button type="button" class="music-reset" :aria-label="'Удалить ' + file.name" @click="chosenFiles[item.id].splice(index, 1)">Удалить</button>
+          <details ref="referencePanel" class="music-more">
+            <summary>{{ draft.custom_mode ? 'Параметры звучания' : 'Стиль и референсы' }}<small v-if="!draft.custom_mode && hasReferences">{{ Object.values(chosenFiles).flat().length }}</small></summary>
+            <div class="music-stack">
+              <template v-if="!draft.custom_mode">
+                <label class="music-field"><span>Музыкальный стиль</span><textarea v-model.trim="draft.style" rows="2" maxlength="1000" /></label>
+                <label v-if="!draft.instrumental" class="music-field"><span>Текст как референс</span><textarea v-model="draft.lyrics" rows="3" maxlength="5000" /></label>
+                <div v-for="item in references" :key="item.id" class="music-option">
+                  <label class="pill-btn">{{ item.label }}<input class="visually-hidden" type="file" :accept="item.accept" :multiple="item.limit > 1" @change="pickReferences(item, $event)"></label>
+                  <ImageTransfer v-if="item.id === 'image_urls'" zone=".composer" multiple bmp @images="addImages(item, $event)" />
+                  <div v-for="(file, index) in chosenFiles[item.id]" :key="index" class="music-option">
+                    <span>{{ file.name }}</span><button type="button" class="music-reset" :aria-label="'Удалить ' + file.name" @click="chosenFiles[item.id].splice(index, 1)">Удалить</button>
+                  </div>
                 </div>
+                <p class="music-muted">До 10 МБ на фото, до 20 МБ на аудио или видео и до 50 МБ на всё. Стиль и текст входят в лимит 10 референсов.</p>
+              </template>
+              <div v-if="draft.style" class="music-chips">
+                <button type="button" class="pill-btn" :disabled="busy || running('boost_style')" @click="boostStyle">{{ running('boost_style') ? 'Уточняем стиль…' : 'Уточнить стиль · ' + priceLabel('boost_style') }}</button>
               </div>
-              <p class="music-muted">До 10 МБ на фото, до 20 МБ на аудио или видео и до 50 МБ на всё. Стиль и текст входят в лимит 10 референсов.</p>
-            </template>
-            <div v-if="draft.style" class="music-chips">
-              <button type="button" class="pill-btn" :disabled="busy || running('boost_style')" @click="boostStyle">{{ running('boost_style') ? 'Уточняем стиль…' : 'Уточнить стиль · ' + priceLabel('boost_style') }}</button>
-            </div>
-            <div v-if="styleSuggestion" class="music-option">
-              <p class="music-lyrics">{{ styleSuggestion }}</p>
-              <button type="button" class="pill-btn" @click="draft.style = styleSuggestion; styleSuggestion = ''">Применить описание</button>
-            </div>
-            <label class="music-field"><span>Исключить из звучания</span><input v-model.trim="draft.negative_tags" maxlength="1000" placeholder="Например, перегруженные гитары"></label>
-            <label v-if="selectableProfiles.length" class="music-field"><span>Голос или шаблон из коллекции</span><select v-model="draft.profile_id"><option value="">Без шаблона</option><option v-for="p in selectableProfiles" :key="p.id" :value="p.id">{{ p.music.name }} · {{ p.music.profile_type === 'voice_persona' ? 'голос' : 'стиль' }}</option></select></label>
-            <template v-if="draft.custom_mode">
-              <div class="music-fields-pair">
-                <label class="music-field"><span>Длина, сек.</span><input v-model.number="draft.duration" type="number" min="10" max="360" placeholder="Авто"></label>
-                <label v-if="!draft.instrumental" class="music-field"><span>Вокал</span><select v-model="draft.vocal_gender"><option value="">Любой</option><option value="f">Женский</option><option value="m">Мужской</option></select></label>
+              <div v-if="styleSuggestion" class="music-option">
+                <p class="music-lyrics">{{ styleSuggestion }}</p>
+                <button type="button" class="pill-btn" @click="draft.style = styleSuggestion; styleSuggestion = ''">Применить описание</button>
               </div>
-              <label v-for="slider in sliders" :key="slider.id" class="music-field">
-                <span>{{ slider.label }} <small>{{ draft[slider.id] === '' ? 'Авто' : draft[slider.id] }}</small></span>
-                <input type="range" :min="0" :max="slider.max" :step="slider.step" :value="draft[slider.id] === '' ? slider.default : draft[slider.id]" @input="draft[slider.id] = Number($event.target.value)">
-                <button v-if="draft[slider.id] !== ''" type="button" class="music-reset" @click="draft[slider.id] = ''">Сбросить</button>
-              </label>
-            </template>
-          </div>
-        </details>
-
-        <details class="music-more">
-          <summary>Мои шаблоны</summary>
-          <div class="music-stack">
-            <div v-for="preset in saved" :key="preset.name" class="music-option">
-              <button type="button" class="pill-btn" @click="applyTemplate(preset)">{{ preset.name }}</button>
-              <button type="button" class="pill-btn" :aria-label="'Удалить шаблон ' + preset.name" @click="removeTemplate(preset.name)">Удалить</button>
+              <label class="music-field"><span>Исключить из звучания</span><input v-model.trim="draft.negative_tags" maxlength="1000" placeholder="Например, перегруженные гитары"></label>
+              <label v-if="selectableProfiles.length" class="music-field"><span>Голос или шаблон из коллекции</span><select v-model="draft.profile_id"><option value="">Без шаблона</option><option v-for="p in selectableProfiles" :key="p.id" :value="p.id">{{ p.music.name }} · {{ p.music.profile_type === 'voice_persona' ? 'голос' : 'стиль' }}</option></select></label>
+              <template v-if="draft.custom_mode">
+                <div class="music-fields-pair">
+                  <label class="music-field"><span>Длина, сек.</span><input v-model.number="draft.duration" type="number" min="10" max="360" placeholder="Авто"></label>
+                  <label v-if="!draft.instrumental" class="music-field"><span>Вокал</span><select v-model="draft.vocal_gender"><option value="">Любой</option><option value="f">Женский</option><option value="m">Мужской</option></select></label>
+                </div>
+                <label v-for="slider in sliders" :key="slider.id" class="music-field">
+                  <span>{{ slider.label }} <small>{{ draft[slider.id] === '' ? 'Авто' : draft[slider.id] }}</small></span>
+                  <input type="range" :min="0" :max="slider.max" :step="slider.step" :value="draft[slider.id] === '' ? slider.default : draft[slider.id]" @input="draft[slider.id] = Number($event.target.value)">
+                  <button v-if="draft[slider.id] !== ''" type="button" class="music-reset" @click="draft[slider.id] = ''">Сбросить</button>
+                </label>
+              </template>
             </div>
-            <label class="music-field"><span>Сохранить настройки как шаблон</span><input v-model.trim="templateName" maxlength="60" placeholder="Название шаблона"></label>
-            <button type="button" class="pill-btn" :disabled="!templateName" @click="saveTemplate">Сохранить шаблон</button>
-            <p class="music-muted">Шаблоны формы хранятся на этом устройстве. Стиль, сохранённый из трека, доступен в вашем аккаунте.</p>
-          </div>
-        </details>
+          </details>
 
-        <label class="music-check"><input v-model="draft.auto_send" type="checkbox"> Отправить готовые треки в Telegram</label>
-      </div>
-      <p v-if="error" class="music-error" role="alert">{{ error }}</p>
-      <button class="music-submit" type="submit" :disabled="busy || !canGenerate">{{ busy ? 'Отправляем…' : 'Создать песню · ' + priceLabel('generate') }}</button>
-    </form>
+          <details class="music-more">
+            <summary>Мои шаблоны</summary>
+            <div class="music-stack">
+              <div v-for="preset in saved" :key="preset.name" class="music-option">
+                <button type="button" class="pill-btn" @click="applyTemplate(preset)">{{ preset.name }}</button>
+                <button type="button" class="pill-btn" :aria-label="'Удалить шаблон ' + preset.name" @click="removeTemplate(preset.name)">Удалить</button>
+              </div>
+              <label class="music-field"><span>Сохранить настройки как шаблон</span><input v-model.trim="templateName" maxlength="60" placeholder="Название шаблона"></label>
+              <button type="button" class="pill-btn" :disabled="!templateName" @click="saveTemplate">Сохранить шаблон</button>
+              <p class="music-muted">Шаблоны формы хранятся на этом устройстве. Стиль, сохранённый из трека, доступен в вашем аккаунте.</p>
+            </div>
+          </details>
 
-    <form v-else-if="tab === 'compose' && editing?.reference" class="music-panel" @submit.prevent="submitReference">
-      <div class="music-heading">
-        <h2>Песня по аудио</h2>
-        <button class="pill-btn" type="button" :disabled="busy" @click="closeEdit('compose')">Назад</button>
-      </div>
-      <div class="music-switch" role="group" aria-label="Что взять из записи">
-        <button type="button" :aria-pressed="editForm.method === 'cover'" :disabled="busy" @click="editForm.method = 'cover'">Мелодию</button>
-        <button type="button" :aria-pressed="editForm.method === 'style'" :disabled="busy" @click="editForm.method = 'style'">Звучание</button>
-      </div>
-      <p class="music-muted">{{ editForm.method === 'cover'
-        ? 'Suno попробует спеть ваш текст на исходную мелодию. Используйте запись, которую вам разрешено перерабатывать.'
-        : 'Устройство оценит темп и динамику. Suno получит описание звучания для новой песни.' }}</p>
-      <MusicAudioInput v-model="editFile" label="Исходное аудио · до 20 МБ" />
-      <p v-if="analyzing" class="music-muted" role="status">Анализируем звучание…</p>
-      <p v-else-if="referenceStyle" class="music-reference-result" role="status"><b>Звучание записи</b>{{ referenceStyle }}</p>
-      <p v-else-if="analysisError" class="music-error" role="alert">{{ analysisError }}</p>
-      <div class="music-fields-pair">
-        <label class="music-field"><span>Название песни</span><input v-model.trim="editForm.title" maxlength="80" required></label>
-        <label class="music-field"><span>Модель</span><select v-model="editForm.model">
-          <option v-for="model in models" :key="model.id" :value="model.id" :disabled="app.isLocked(model)">{{ model.name }}</option>
-        </select></label>
-      </div>
-      <label class="music-field"><span>Ваш текст <small>{{ editForm.lyrics.length }} / 5000</small></span>
-        <textarea v-model.trim="editForm.lyrics" rows="6" maxlength="5000" placeholder="[Verse]&#10;[Chorus]" required />
-      </label>
-      <label class="music-field"><span>Пожелания к звучанию <small>Необязательно</small></span>
-        <textarea v-model.trim="editForm.style" rows="2" maxlength="780" placeholder="Например, живые барабаны и мягкий вокал" />
-      </label>
-      <label class="music-check"><input v-model="editForm.auto_send" type="checkbox"> Отправить в Telegram</label>
+          <label class="music-check"><input v-model="draft.auto_send" type="checkbox"> Отправить готовые треки в Telegram</label>
+        </div>
+      </template>
       <p v-if="error" class="music-error" role="alert">{{ error }}</p>
-      <button type="submit" class="music-submit" :disabled="busy || !editFile || !editForm.lyrics || !editForm.title || analyzing || (editForm.method === 'style' && !referenceStyle)">
-        {{ busy ? 'Отправляем…' : (editForm.method === 'cover' ? 'Создать кавер' : 'Создать новую песню') + ' · ' + priceLabel(editForm.method === 'cover' ? 'cover_audio' : 'generate', editForm.model) }}
+      <button class="music-submit" type="submit" :disabled="busy || !ready">
+        {{ busy ? 'Отправляем…' : (operation === 'cover_audio' ? 'Создать кавер' : 'Создать песню') + ' · ' + priceLabel(operation, draft.model) }}
       </button>
     </form>
 
@@ -208,7 +200,10 @@
       <details v-if="!noSongSettings.includes(editing.operation)" class="music-more">
         <summary>Параметры звучания</summary>
         <div class="music-stack">
-          <label v-if="uploadEdits.includes(editing.operation) || editing.operation === 'mashup'" class="music-field"><span>Модель</span><select v-model="editForm.model"><option v-for="model in models" :key="model.id" :value="model.id" :disabled="app.isLocked(model)">{{ model.name }}</option></select></label>
+          <div v-if="uploadEdits.includes(editing.operation) || editing.operation === 'mashup'" class="music-heading">
+            <span>Модель</span>
+            <MusicModelPicker v-model="editForm.model" :models="models" :disabled="busy" />
+          </div>
           <label v-if="!editForm.instrumental" class="music-field"><span>Вокал</span><select v-model="editForm.vocal_gender"><option value="">Любой</option><option value="f">Женский</option><option value="m">Мужской</option></select></label>
           <label v-if="profiles.length && !['add_vocals', 'add_instrumental'].includes(editing.operation)" class="music-field"><span>Голос или шаблон</span><select v-model="editForm.profile_id"><option value="">Без шаблона</option><option v-for="p in profiles.filter(item => !editForm.instrumental || item.music.profile_type === 'style_persona')" :key="p.id" :value="p.id">{{ p.music.name }}</option></select></label>
           <label v-for="slider in sliderSettings.filter(item => !editForm.instrumental || item.id !== 'audio_weight')" :key="slider.id" class="music-field"><span>{{ slider.label }} <small>{{ editForm[slider.id] ?? 'Авто' }}</small></span><input type="range" min="0" :max="slider.max" :step="slider.step" :value="editForm[slider.id] ?? slider.default" @input="editForm[slider.id] = Number($event.target.value)"><button v-if="editForm[slider.id] != null" type="button" class="music-reset" @click="delete editForm[slider.id]">Сбросить</button></label>
@@ -278,6 +273,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import MusicAudioInput from './MusicAudioInput.vue'
 import ImageTransfer from './ImageTransfer.vue'
+import MusicModelPicker from './MusicModelPicker.vue'
 import MusicTrack from './MusicTrack.vue'
 import { useApp } from '../stores/app'
 import { api } from '../services/api'
@@ -352,6 +348,10 @@ const error = ref('')
 const nextPage = ref(null)
 const cancelling = ref(null)
 const editing = ref(null)
+const modes = ['По идее', 'Вручную', 'По аудио']
+const audioMode = computed(() => !!editing.value?.reference)
+const modeIndex = computed(() => audioMode.value ? 2 : draft.custom_mode ? 1 : 0)
+let savedAudio = null
 const editForm = ref({})
 const editFile = ref(null)
 const analyzing = ref(false)
@@ -422,9 +422,14 @@ const canGenerate = computed(() => {
     ? !!draft.title && !!(draft.style || hasLyrics || draft.negative_tags)
     : !!(draft.prompt || draft.style || hasLyrics || hasReferences.value)
 })
+const operation = computed(() => audioMode.value && editForm.value.method === 'cover' ? 'cover_audio' : 'generate')
+const ready = computed(() => audioMode.value
+  ? !!(chosenModel.value && editFile.value && editForm.value.title && editForm.value.lyrics && !analyzing.value
+    && (editForm.value.method === 'cover' || referenceStyle.value))
+  : !editing.value && canGenerate.value)
 watch(() => ({
-  ready: tab.value === 'compose' && !editing.value && canGenerate.value && !busy.value,
-  price: app.musicPrices.generate ?? chosenModel.value?.price ?? 0,
+  ready: tab.value === 'compose' && ready.value && !busy.value,
+  price: app.musicPrices[operation.value] ?? chosenModel.value?.price ?? 0,
 }), value => { app.musicComposer = value }, { immediate: true })
 const activeJobs = computed(() => jobs.value.filter(item => ['queued', 'processing'].includes(item.status)))
 const visibleJobs = computed(() => [
@@ -495,10 +500,39 @@ function priceLabel(operation, model) {
 
 function running(operation) { return activeJobs.value.some(item => item.music?.operation === operation) }
 
+function switchTab(id) {
+  if (tab.value === id) return
+  tg.haptic('selection')
+  selectTab(id)
+}
+function toggleStyle(preset) {
+  draft.style = draft.style === preset.value ? '' : preset.value
+  tg.haptic(draft.style ? 'soft' : 'selection')
+}
+function changeMethod(method) {
+  if (editForm.value.method === method) return
+  tg.haptic('selection')
+  editForm.value.method = method
+  error.value = ''
+}
+function changeMode(index) {
+  if (index === modeIndex.value || busy.value) return
+  tg.haptic('selection')
+  error.value = ''
+  if (index === 2) {
+    openEdit({ operation: 'cover_audio', reference: true })
+    return
+  }
+  if (audioMode.value) {
+    savedAudio = { fields: editForm.value, file: editFile.value }
+    closeEdit('compose')
+  }
+  draft.custom_mode = index === 1
+}
 function selectTab(id) {
   tab.value = id
   error.value = ''
-  if (id === 'library') editing.value = null
+  if (id === 'library' && !audioMode.value) editing.value = null
 }
 
 function play(audio) {
@@ -590,6 +624,7 @@ async function poll() {
       app.setUser(user)
       updateJobs([data])
       if (data.status === 'done') completed(data)
+      else if (data.status === 'failed') tg.haptic('error')
     }
   } finally {
     polling = false
@@ -633,6 +668,7 @@ function offerRestore(id, snapshot) {
   editing.value = null
   selectTab('compose')
   if (snapshot.kind === 'edit') {
+    if (snapshot.details.reference) { draft.model = snapshot.fields.model; savedAudio = null }
     editing.value = snapshot.details
     editForm.value = { ...snapshot.fields }
     editFile.value = snapshot.file
@@ -664,6 +700,7 @@ async function submit(operation, fields, file, uploads, snapshot) {
   if (busy.value) return null
   busy.value = true
   error.value = ''
+  tg.haptic('medium')
   try {
     const result = await api.createMusic({ operation, ...fields }, file, uploads)
     app.setUser(result.user)
@@ -680,6 +717,7 @@ async function submit(operation, fields, file, uploads, snapshot) {
     }
     return job
   } catch (e) {
+    if (!closed) tg.haptic('error')
     if (e.status === 402) error.value = 'Произошла неожиданная ошибка. Мы сообщили разработчикам.'
     else if (e.status === 422) {
       const errors = Object.values(e.body?.errors || {}).flat()
@@ -748,6 +786,8 @@ function applyLyrics(variant) {
 }
 
 function openEdit(details) {
+  const inline = details.reference && tab.value === 'compose'
+  if (audioMode.value) savedAudio = { fields: editForm.value, file: editFile.value }
   editing.value = details
   const track = details.track
   const version = details.generation?.music?.model
@@ -766,6 +806,12 @@ function openEdit(details) {
   editFile.value = null
   secondEditFile.value = null
   selectTab('compose')
+  if (details.reference && savedAudio) {
+    editForm.value = savedAudio.fields
+    editFile.value = savedAudio.file
+    savedAudio = null
+  }
+  if (inline) return
   nextTick(() => studio.value?.querySelector('form')?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
 }
 
@@ -780,8 +826,9 @@ function closeEdit(destination = 'library') {
 async function submitReference() {
   const details = editing.value
   const file = editFile.value
-  const { method, model, title, lyrics, style, auto_send } = editForm.value
-  if (busy.value || !file || !title || !lyrics || (method === 'style' && !referenceStyle.value)) return
+  const { method, title, lyrics, style, auto_send } = editForm.value
+  const model = draft.model
+  if (busy.value || !ready.value) return
 
   const isCover = method === 'cover'
   const fields = { model, title, lyrics, auto_send, instrumental: false }
@@ -791,7 +838,7 @@ async function submitReference() {
     fields.custom_mode = true
     fields.style = ['Оригинальная мелодия. Характер звучания: ' + referenceStyle.value, style].filter(Boolean).join('. ')
   }
-  const snapshot = { kind: 'edit', fields: { ...editForm.value }, details, file, secondFile: null }
+  const snapshot = { kind: 'edit', fields: { ...editForm.value, model }, details, file, secondFile: null }
   const job = await submit(isCover ? 'cover_audio' : 'generate', fields, isCover ? file : null, undefined, snapshot)
   if (job && !closed && editing.value === details) closeEdit()
 }
@@ -863,13 +910,13 @@ async function handleComposeRequest() {
   const request = app.musicComposeRequest
   if (!request) return
   app.musicComposeRequest = null
-  if (request.submit && songForm.value && canGenerate.value && !busy.value) {
+  if (request.submit && songForm.value && ready.value && !busy.value) {
     songForm.value.requestSubmit()
     return
   }
 
   if (busy.value) return
-  editing.value = null
+  if (!audioMode.value) editing.value = null
   selectTab('compose')
   await nextTick()
   songForm.value?.querySelector('textarea, input:not([type=checkbox])')?.focus()

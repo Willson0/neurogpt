@@ -1,7 +1,6 @@
 <template>
-  <div ref="control" class="image-transfer">
-    <span v-if="!compact" class="drop-tip">Перетащите фото</span>
-    <button type="button" :disabled="disabled" @click="read" title="Вставить изображение из буфера обмена (Ctrl+V / ⌘V)">
+  <div ref="control" :class="{ 'image-transfer': compact }" :hidden="!compact">
+    <button v-if="compact" type="button" :disabled="disabled" @click="read" title="Вставить изображение из буфера обмена (Ctrl+V / ⌘V)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="8" y="3" width="8" height="4" rx="1.5"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 14h6m-3-3v6"/>
       </svg>
@@ -90,8 +89,6 @@ onBeforeUnmount(() => {
 .image-transfer { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:0 6px; color:var(--color-muted); font-size:.78rem; }
 .image-transfer button { display:inline-flex; align-items:center; gap:5px; background:none; color:var(--color-ink); min-height:40px; font-weight:600; padding:0 4px; border:0; }
 .image-transfer svg { width:16px; height:16px; }
-.drop-tip { border-right:1px solid var(--color-rule); padding-right:10px; }
 .image-transfer button:hover { color:var(--color-accent); }
 :global(.image-dragging) { outline:2px dashed #ff4f00; outline-offset:-3px; background-color:color-mix(in srgb,#ff4f00 12%,var(--color-surface)); }
-@media (pointer:coarse) { .drop-tip { display:none; } }
 </style>

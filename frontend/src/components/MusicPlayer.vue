@@ -2,7 +2,7 @@
   <div class="music-player" :class="{ playing }" role="group" :aria-label="label">
     <audio ref="audio" :src="src" preload="metadata" playsinline
       @durationchange="sync" @timeupdate="sync" @play="start" @playing="playing = true"
-      @pause="playing = false; paused = true" @waiting="playing = false" @error="failed = true" />
+      @pause="playing = false; paused = true" @waiting="playing = false" @error="failed = true; playing = false; paused = true" />
     <button class="transport" type="button" :aria-label="failed ? 'Попробовать снова' : paused ? 'Воспроизвести' : 'Пауза'" @click="toggle">
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path v-if="paused" d="M6 4.8a1.6 1.6 0 0 1 2.4-1.4l12 7.2a1.6 1.6 0 0 1 0 2.8l-12 7.2A1.6 1.6 0 0 1 6 19.2Z"/>
@@ -11,7 +11,7 @@
     </button>
     <div class="timeline" :style="{ '--played': (length ? Math.min(1, time / length) * 100 : 0) + '%' }">
       <div ref="beats" class="beats" aria-hidden="true">
-        <i v-for="i in count" :key="i" :class="{ past: length && (i - .5) / count <= time / length }" :style="{ animationDelay: -i * .085 + 's' }"></i>
+        <i v-for="i in count" :key="i" :class="{ past: length && (i - .5) / count <= time / length }"></i>
       </div>
       <div class="clock"><span>{{ format(time) }}</span><span>{{ length ? format(length) : '–:––' }}</span></div>
       <input type="range" min="0" :max="length" step=".1" :disabled="!length" :value="time"
@@ -35,7 +35,9 @@
 let activePlayer
 </script>
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { createSpectrum } from '../services/musicSpectrum'
+
 const props = defineProps({ src:String, label:String, duration:[Number,String] })
 const audio = ref(null)
 const beats = ref(null)
@@ -51,6 +53,8 @@ const time = ref(0)
 const length = ref(Number(props.duration) || 0)
 const paused = ref(true)
 const playing = ref(false)
+const spectrum = createSpectrum(beats)
+watch(playing, active => active ? spectrum.start() : spectrum.stop(), { flush: 'sync' })
 const failed = ref(false)
 const muted = ref(false)
 const volume = ref(1)
@@ -86,6 +90,7 @@ async function toggle() {
     audio.value.load()
   } else if (!audio.value.paused) return pause()
   try {
+    spectrum.connect(audio.value)
     await audio.value.play()
   } catch (error) {
     if (error.name !== 'AbortError') failed.value = true
@@ -93,6 +98,7 @@ async function toggle() {
 }
 onBeforeUnmount(() => {
   pause()
+  spectrum.dispose()
   observer.disconnect()
   if (activePlayer === audio.value) activePlayer = null
 })
@@ -122,9 +128,7 @@ defineExpose({ pause })
 .music-player svg { width:21px; }
 .timeline { position:relative; min-width:0; }
 .beats { display:flex; gap:2px; height:28px; align-items:center; position:relative;  }
-.beats i { flex:1; height:46%; border-radius:3px; background:var(--color-muted); opacity:.58; }
-.beats i:nth-child(4n+1) { height:80%; }
-.beats i:nth-child(even) { height:30%; }
+.beats i { flex:1; height:100%; transform:scaleY(.12); border-radius:3px; background:var(--color-muted); opacity:.58; }
 .beats i.past { background:var(--music-accent); opacity:1; }
 .beats::after { content:""; position:absolute; left:var(--played); top:0; bottom:0; width:3px; border-radius:2px; background:var(--music-accent); transform:translateX(-50%); }
 .clock { display:flex; justify-content:space-between; margin-top:3px; color:var(--color-muted); font:600 11px/1.2 "Helvetica Neue",var(--font-body); font-variant-numeric:tabular-nums; }
@@ -133,14 +137,12 @@ defineExpose({ pause })
 .timeline:has(:focus-visible) { outline:2px solid var(--music-accent); outline-offset:3px; border-radius:4px; }
 .music-player .music-error { grid-column:1/-1; margin-top:8px; }
 @media (prefers-reduced-motion:no-preference) {
+  .beats i { transition:transform .28s var(--ease-out); }
+  .playing .beats i { transition:none; }
+  .playing .transport { box-shadow:0 0 0 calc(var(--bass, 0) * 7px) #ff4f002b; }
   .playing .beats::after { transition:left .22s linear; }
-  .playing .beats i { animation:pulse .52s ease-in-out infinite alternate; }
-  .playing .beats i:nth-child(3n) { animation-duration:.37s; }
-  .playing .transport { animation:halo 1.8s ease-out infinite; }
   .music-player button { border:0; transition:transform .23s var(--ease-pop); }
   .music-player button:active { transform:scale(.88); }
   .music-player svg { animation:choose-style .3s var(--ease-pop); }
-  @keyframes pulse { from { transform:scaleY(.5); } to { transform:scaleY(1.2); } }
-  @keyframes halo { from { box-shadow:0 0 0 0 #ff4f0050; } to { box-shadow:0 0 0 9px #ff4f0000; } }
 }
 </style>

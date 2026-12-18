@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Bot\QueryLog;
 use App\Models\ChatMessage;
 use App\Models\Generation;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
@@ -101,28 +103,96 @@ class ContentController extends Controller
             'user' => ['nullable', 'string', 'max:64'],
             'q' => ['nullable', 'string', 'max:200'],
             'role' => ['nullable', Rule::in(['user', 'assistant'])],
+            'source' => ['nullable', Rule::in(['app', 'bot'])],
         ]);
 
-        $q = ChatMessage::query()->with('chat.user');
-        $this->period($q, 'wa_chat_messages.created_at', $f);
-        $this->byUser($q, 'chat.user', $f['user'] ?? null);
-        if (! empty($f['role'])) {
-            $q->where('role', $f['role']);
+        $source = $f['source'] ?? null;
+        $role = $f['role'] ?? null;
+        $term = trim($f['user'] ?? '');
+        $search = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $f['q'] ?? '');
+        $parts = [];
+
+        // Sort only keys. Pull long prompts and answers for the current page, never the full log.
+        if ($source !== 'bot') {
+            $web = ChatMessage::query()->selectRaw('id, created_at, 0 as part');
+            $this->period($web, 'created_at', $f);
+            $this->byUser($web, 'chat.user', $term);
+            if ($role) {
+                $web->where('role', $role);
+            }
+            if ($search !== '') {
+                $web->whereRaw("content LIKE ? ESCAPE '!'", ["%$search%"]);
+            }
+            $parts[] = $web->toBase();
         }
-        if (($f['q'] ?? '') !== '') {
-            $q->where('content', 'like', '%'.addcslashes($f['q'], '%_\\').'%');
+
+        if ($source !== 'app') {
+            $logs = QueryLog::botChats();
+            $this->period($logs, 'created_at', $f);
+            if (preg_match('/^#?(\d+)$/', $term, $match)) {
+                $logs->where('user_id', $match[1]);
+            } elseif ($term !== '') {
+                $users = User::query()->select('id');
+                UsersController::search($users, $term);
+                $logs->whereIn('user_id', $users);
+            }
+            foreach (['user' => 'prompt', 'assistant' => 'answer'] as $side => $column) {
+                if ($role && $role !== $side) {
+                    continue;
+                }
+                $part = $side === 'user' ? 1 : 2;
+                $rows = (clone $logs)->selectRaw("id, created_at, $part as part");
+                if ($search !== '') {
+                    $rows->whereRaw("$column LIKE ? ESCAPE '!'", ["%$search%"]);
+                } elseif ($side === 'user') {
+                    $rows->where(fn ($q) => $q->where('prompt', '!=', '')->orWhere('attachments', '!=', ''));
+                } else {
+                    $rows->where('answer', '!=', '');
+                }
+                $parts[] = $rows->toBase();
+            }
         }
-        $total = (clone $q)->count();
-        $page = $q->latest('id')->paginate(50);
+
+        $timeline = array_shift($parts);
+        foreach ($parts as $part) {
+            $timeline->unionAll($part);
+        }
+        $page = DB::query()->fromSub($timeline, 'messages')->orderByDesc('created_at')
+            ->orderByDesc('id')->orderBy('part')->paginate(50);
+        $keys = $page->getCollection();
+        $messages = ChatMessage::with('chat.user.profile')->whereIn('id', $keys->where('part', 0)->pluck('id'))->get()->keyBy('id');
+        $logs = QueryLog::whereIn('id', $keys->where('part', '>', 0)->pluck('id'))->get()->keyBy('id');
+        $users = User::with('profile')->whereIn('id', $logs->pluck('user_id'))->get()->keyBy('id');
+
+        $data = $keys->map(function ($key) use ($messages, $logs, $users) {
+            if (! $key->part) {
+                $m = $messages->get($key->id);
+                return $m ? [
+                    'source' => 'app', 'id' => $m->id, 'chat_id' => $m->chat_id, 'role' => $m->role,
+                    'content' => $m->content, 'cost' => $m->cost, 'user' => $this->user($m->chat?->user),
+                    'created_at' => $m->created_at?->toIso8601String(),
+                ] : null;
+            }
+            $log = $logs->get($key->id);
+            if (! $log) {
+                return null;
+            }
+            $question = (int) $key->part === 1;
+            return [
+                'source' => 'bot', 'id' => $log->id, 'chat_id' => null, 'role' => $question ? 'user' : 'assistant',
+                'content' => $question ? $log->prompt : $log->answer, 'model' => $log->model, 'type' => $log->type,
+                'cost' => $question && filled($log->answer) ? 0 : $log->token_used,
+                'attachments' => $question && ! $log->was_image_deleted ? $log->attachments : null,
+                'user' => $this->user($users->get($log->user_id)) ?? ['telegram_id' => $log->user_id],
+                'created_at' => $log->created_at?->toIso8601String(),
+            ];
+        })->filter()->values();
 
         return response()->json([
-            'data' => collect($page->items())->map(fn (ChatMessage $m) => [
-                'id' => $m->id, 'chat_id' => $m->chat_id, 'role' => $m->role, 'content' => $m->content, 'cost' => $m->cost,
-                'user' => $this->user($m->chat?->user), 'created_at' => $m->created_at?->toIso8601String(),
-            ]),
+            'data' => $data,
             'next_page' => $page->hasMorePages() ? $page->currentPage() + 1 : null,
-            'summary' => ['total' => $total],
-        ]);
+            'summary' => ['total' => $page->total()],
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     /** from/to arrive as ISO dates with the admin's time zone; "to" is inclusive to the second. */
@@ -133,7 +203,7 @@ class ContentController extends Controller
             $q->where($column, '>=', Carbon::parse($f['from'])->setTimezone($tz));
         }
         if (! empty($f['to'])) {
-            $q->where($column, '<=', Carbon::parse($f['to'])->setTimezone($tz));
+            $q->where($column, '<', Carbon::parse($f['to'])->setTimezone($tz)->addSecond()->startOfSecond());
         }
     }
 

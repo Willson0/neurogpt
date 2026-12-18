@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Admin;
 
+use App\Models\Bot\QueryLog;
 use App\Services\Admin\ProviderJournal;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
@@ -79,7 +80,6 @@ class ProviderEventsController
 
     private function botQueries(): Builder
     {
-        return DB::table('query_logs')->where('type', 'text')
-            ->whereNotExists(fn ($q) => $q->from('wa_chat_messages')->whereColumn('wa_chat_messages.query_log_id', 'query_logs.id'));
+        return QueryLog::botChats()->toBase();
     }
 }

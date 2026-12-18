@@ -371,6 +371,40 @@ class AdminTest extends TestCase
         $this->admin()->getJson('/api/admin/messages?q='.urlencode('Привет'))->assertJsonPath('summary.total', 1);
     }
 
+    public function test_admin_chat_merges_only_bot_text_and_deduplicates_app_replies(): void
+    {
+        $this->user(self::ADMIN);
+        $this->user(2);
+        $chat = Chat::create(['user_id' => 2, 'title' => 'x']);
+        $row = [
+            'user_id' => 2, 'type' => 'text', 'model' => 'gpt-test', 'prompt' => 'Вопрос боту',
+            'answer' => 'Ответ 100%', 'token_used' => 4, 'was_image_deleted' => 0,
+            'created_at' => '2025-01-02 12:00:00.500000', 'modified_at' => '2025-01-02 12:00:01',
+        ];
+        DB::table('query_logs')->insert($row);
+        DB::table('query_logs')->insert(['type' => 'image'] + $row);
+        DB::table('query_logs')->insert(['type' => 'video'] + $row);
+        DB::table('query_logs')->insert(['prompt' => 'Без ответа', 'answer' => null] + $row);
+        $copy = DB::table('query_logs')->insertGetId(['prompt' => 'App', 'answer' => 'Reply'] + $row);
+        $chat->messages()->create(['role' => 'user', 'content' => 'App']);
+        $chat->messages()->create(['role' => 'assistant', 'content' => 'Reply', 'query_log_id' => $copy]);
+        $url = '/api/admin/messages';
+        $this->as(2)->getJson($url)->assertForbidden();
+        $this->admin()->getJson($url)->assertOk()->assertJsonPath('summary.total', 5);
+        $this->admin()->getJson($url.'?source=bot&user=nik2')->assertOk()
+            ->assertJsonPath('summary.total', 3)->assertJsonPath('data.0.content', 'Без ответа')
+            ->assertJsonPath('data.1.role', 'user')->assertJsonPath('data.1.cost', 0)
+            ->assertJsonPath('data.2.content', 'Ответ 100%')->assertJsonPath('data.2.cost', 4)
+            ->assertJsonPath('data.2.user.telegram_id', 2)->assertJsonPath('data.2.model', 'gpt-test');
+        $this->admin()->getJson($url.'?source=app')->assertJsonPath('summary.total', 2);
+        $this->admin()->getJson($url.'?role=assistant&user=2&q=100%25')->assertJsonPath('summary.total', 1);
+        $this->admin()->getJson($url.'?source=bot&to=2025-01-02T12:00:00Z')->assertJsonPath('summary.total', 3);
+        $this->admin()->getJson($url.'?source=bot&from=2025-01-03T00:00:00Z')->assertJsonPath('summary.total', 0);
+        DB::table('query_logs')->insert(array_fill(0, 25, $row));
+        $this->admin()->getJson($url)->assertJsonCount(50, 'data')->assertJsonPath('next_page', 2);
+        $this->admin()->getJson($url.'?page=2')->assertJsonCount(5, 'data')->assertJsonPath('next_page', null);
+    }
+
     public function test_users_balance_plan_block_and_payments(): void
     {
         $user = $this->user(9, 10);

@@ -14,7 +14,12 @@
       <label class="adm-f grow" v-if="kind === 'chat'" data-admin-search-context="chat">Текст сообщения<input v-model.trim="q" type="search" placeholder="Поиск" @keyup.enter="reload" @search="reload"></label>
       <label class="adm-f grow" v-else>Промпт содержит<input v-model.trim="q" type="search" placeholder="Поиск" @keyup.enter="reload" @search="reload"></label>
       <label class="adm-f grow">Пользователь<input v-model.trim="user" type="search" placeholder="@username или Telegram id" @keyup.enter="reload" @search="reload"></label>
-      <label v-if="kind !== 'chat'" class="adm-f">Статус
+      <label v-if="kind === 'chat'" class="adm-f">Источник
+        <select v-model="source" @change="reload">
+          <option value="">Все</option><option value="bot">Бот</option><option value="app">Мини-приложение</option>
+        </select>
+      </label>
+      <label v-else class="adm-f">Статус
         <select v-model="status" @change="reload"><option value="">Любой</option><option v-for="(n, k) in statuses" :key="k" :value="k">{{ n }}</option></select>
       </label>
     </div>
@@ -28,9 +33,14 @@
     <div v-else-if="!items.length" class="empty pad"><Sticker name="sleep" :size="80" /><h3>Ничего не найдено</h3><p>Измените период или фильтры.</p></div>
 
     <div v-else-if="kind === 'chat'" style="display:grid;gap:var(--space-xs)">
-      <div v-for="m in items" :key="m.id" :class="['adm-msg', m.role]">
-        <small>{{ m.role === 'user' ? 'Вопрос' : 'Ответ' }} · {{ who(m.user) }} · {{ when(m.created_at) }}<template v-if="m.cost"> · {{ m.cost }} ток.</template></small>
-        <p>{{ m.content }}</p>
+      <div v-for="m in items" :key="[m.source, m.id, m.role].join('-')" :class="['adm-msg', m.role]">
+        <small>
+          <b>{{ m.role === 'user' ? 'Вопрос' : 'Ответ' }}</b> · {{ m.source === 'bot' ? 'Бот' : 'Мини-приложение' }}
+          <template v-if="m.model"> · {{ m.model }}</template>
+          · {{ who(m.user) }} · {{ when(m.created_at) }}<template v-if="m.cost"> · {{ m.cost }} ток.</template>
+        </small>
+        <p v-if="m.content">{{ m.content }}</p>
+        <p v-if="m.attachments">Вложения · {{ m.attachments }}</p>
       </div>
     </div>
     <div v-else class="adm-media">
@@ -142,7 +152,7 @@ export default {
       },
       logsLoading: false, logsFailed: false, workSeq: 0,
       params: { format: 'Формат', style: 'Стиль', negative: 'Не должно быть', duration: 'Длительность, с', option: 'Вариант' },
-      kind: this.searchContext === 'chat' ? 'chat' : '', period: this.searchContext === 'custom' ? 'custom' : 'all', from: '', to: '', q: '', user: this.initialUser, status: '',
+      kind: this.searchContext === 'chat' ? 'chat' : '', period: this.searchContext === 'custom' ? 'custom' : 'all', from: '', to: '', q: '', user: this.initialUser, status: '', source: '',
       items: [], next: null, summary: { total: 0, done: 0, tokens: 0 }, open: null, confirmId: null, seq: 0,
     }
   },
@@ -213,7 +223,7 @@ export default {
     isVideo: isVideoUrl, isAudio: isAudioUrl,
     query(page) {
       const base = { ...periodRange(this.period, this.from, this.to), q: this.q, user: this.user.replace(/^@/, ''), page }
-      return this.kind === 'chat' ? base : { ...base, kind: this.kind, status: this.status }
+      return this.kind === 'chat' ? { ...base, source: this.source } : { ...base, kind: this.kind, status: this.status }
     },
     reload() { this.items = []; this.next = null; return this.load(1) },
     more() { return this.load(this.next) },
